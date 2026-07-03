@@ -81,19 +81,40 @@ export async function parseTaskFromText(text: string, now: string): Promise<Pars
   );
 }
 
-// Transcription + extraction en un seul appel, pas de pipeline STT séparé.
+// ─── Groq Whisper — transcription audio → texte ──────────────────────────────
+// Whisper large-v3-turbo : meilleur ratio précision/vitesse, multilingue,
+// ~200x temps réel sur l'infra Groq. Free tier : 28 800 s/jour (~8h d'audio).
+const GROQ_WHISPER_MODEL = "whisper-large-v3-turbo";
+
+async function transcribeWithGroqWhisper(audioBase64: string, format: string): Promise<string> {
+  const audioBuffer = Buffer.from(audioBase64, "base64");
+  const audioBlob   = new Blob([audioBuffer], { type: `audio/${format}` });
+
+  const formData = new FormData();
+  formData.append("file", audioBlob, `recording.${format}`);
+  formData.append("model", GROQ_WHISPER_MODEL);
+  // response_format=text → corps de la réponse = texte brut (pas de JSON à parser)
+  formData.append("response_format", "text");
+
+  const response = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.GROQ_API_KEY}` },
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const body = await response.text();
+    throw new Error(`Groq Whisper error (${response.status}): ${body}`);
+  }
+
+  const transcription = (await response.text()).trim();
+  if (!transcription) throw new Error("Groq Whisper a renvoyé une transcription vide");
+  return transcription;
+}
+
+// Pipeline audio : 1) transcription Whisper → 2) parsing LLM identique au chemin texte.
+// Deux étapes séparées pour fiabilité (pas de modèle multimodal requis).
 export async function parseTaskFromAudio(audioBase64: string, format: string, now: string): Promise<ParsedTask> {
-  return callOpenRouterForTask(
-    [
-      { role: "system", content: TASK_PARSING_SYSTEM_PROMPT },
-      {
-        role: "user",
-        content: [
-          { type: "text", text: `Heure actuelle : ${now}\nVoici la demande de l'utilisateur, dictée à la voix :` },
-          { type: "input_audio", input_audio: { data: audioBase64, format } },
-        ],
-      },
-    ],
-    env.LLM_AUDIO_MODEL,
-  );
+  const transcription = await transcribeWithGroqWhisper(audioBase64, format);
+  return parseTaskFromText(transcription, now);
 }

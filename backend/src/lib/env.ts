@@ -16,8 +16,10 @@ const envSchema = z.object({
 
   OPENROUTER_API_KEY: z.string().min(1),
   LLM_MODEL: z.string().default("openai/gpt-oss-20b:free"),
-  // Doit accepter l'audio en entrée + le tool calling, pas juste LLM_MODEL.
-  LLM_AUDIO_MODEL: z.string().default("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"),
+
+  // Groq — transcription Whisper (audio → texte) + parsing LLM de secours.
+  // Créer une clé gratuite sur console.groq.com.
+  GROQ_API_KEY: z.string().min(1),
 
   MONEROO_API_KEY: z.string().min(1),
   MONEROO_WEBHOOK_SECRET: z.string().min(1),
