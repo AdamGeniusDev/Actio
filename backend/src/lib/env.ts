@@ -15,10 +15,7 @@ const envSchema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().min(1),
 
   // OpenRouter — plus utilisé activement (remplacé par Groq), conservé pour compatibilité.
-  OPENROUTER_API_KEY: z.string().optional(),
-  LLM_MODEL: z.string().default("openai/gpt-oss-20b:free"),
-
-  // Groq — transcription Whisper (audio → texte) + parsing LLM de secours.
+  // Groq — transcription Whisper (audio → texte) + parsing LLM (Llama 3.3 70B).
   // Créer une clé gratuite sur console.groq.com.
   GROQ_API_KEY: z.string().min(1),
 
