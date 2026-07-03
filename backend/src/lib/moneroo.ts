@@ -50,13 +50,20 @@ export async function initiateProCheckout(params: {
     }),
   });
 
+  const responseText = await response.text();
   if (!response.ok) {
-    throw new Error(`Moneroo a refusé la création du paiement (${response.status})`);
+    throw new Error(`Moneroo ${response.status}: ${responseText}`);
   }
 
-  const body = await response.json() as { data?: { checkout_url?: string; id?: string } };
+  let body: { data?: { checkout_url?: string; id?: string } };
+  try {
+    body = JSON.parse(responseText);
+  } catch {
+    throw new Error(`Moneroo réponse non-JSON: ${responseText}`);
+  }
+
   if (!body.data?.checkout_url || !body.data.id) {
-    throw new Error("Réponse Moneroo inattendue : checkout_url ou id manquant");
+    throw new Error(`Moneroo checkout_url ou id manquant — réponse: ${responseText}`);
   }
 
   return { checkoutUrl: body.data.checkout_url, paymentId: body.data.id };
