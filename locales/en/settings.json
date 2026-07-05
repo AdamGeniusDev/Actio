@@ -10,7 +10,7 @@
       },
       "subscription": {
         "label": "Subscription",
-        "sublabelPro": "€99.00/yr · Renews on 05/12",
+        "sublabelPro": "Pro active · Renews on {{date}}",
         "sublabelFree": "Upgrade to ACTIO Pro"
       }
     },

@@ -95,6 +95,7 @@
       },
       "delay": {
         "label": "DÉLAI D'ALERTE",
+        "lockedNote": "Disponible uniquement à 15 min sur l'offre gratuite. Passez Pro pour personnaliser ce délai.",
         "options": {
           "5min": "5 min",
           "10min": "10 min",

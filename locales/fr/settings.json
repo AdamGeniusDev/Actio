@@ -10,7 +10,7 @@
       },
       "subscription": {
         "label": "Abonnement",
-        "sublabelPro": "99,00€/an · Renouvellement le 12/05",
+        "sublabelPro": "Pro actif · Renouvellement le {{date}}",
         "sublabelFree": "Passer à ACTIO Pro"
       }
     },

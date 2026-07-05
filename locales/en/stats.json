@@ -10,9 +10,6 @@
   "states": {
     "error": "Couldn't load your stats right now."
   },
-  "weeklyGoal": {
-    "sectionTitle": "WEEKLY GOAL"
-  },
   "activity": {
     "sectionTitle": "ACTIVITY",
     "subtitle": "Daily completion rate — tap a day for details",
@@ -44,7 +41,7 @@
     "days_one": "day",
     "days_other": "days",
     "averageScore": "Average score",
-    "averageFocus": "Average focus",
+    "averageFocus": "Tasks completed",
     "message": {
       "zero": "Finish a task today to start your streak",
       "low": "Keep going, your streak is off to a good start",
@@ -57,7 +54,7 @@
   "day": {
     "tasksLabel": "{{completed}} of {{total}} tasks",
     "stats": {
-      "saved": "Saved",
+      "saved": "With Garant",
       "streak": "Streak",
       "managed": "Managed"
     },

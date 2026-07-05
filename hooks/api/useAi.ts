@@ -12,3 +12,10 @@ export function useParseTaskFromAudioMutation() {
       aiApi.parseTaskFromAudio(audioBase64, format),
   });
 }
+
+export function useTranscribeAudioMutation() {
+  return useMutation({
+    mutationFn: ({ audioBase64, format }: { audioBase64: string; format: string }) =>
+      aiApi.transcribeAudio(audioBase64, format),
+  });
+}

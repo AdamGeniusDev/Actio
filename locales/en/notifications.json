@@ -61,8 +61,7 @@
       },
       "lockScreen": {
         "label": "Override lock screen",
-        "sublabelPro": "The alarm appears over the lock screen",
-        "sublabelLocked": "Available with Pro"
+        "sublabelPro": "The alarm appears over the lock screen"
       },
       "directAction": {
         "label": "Direct notification action",

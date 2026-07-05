@@ -79,7 +79,7 @@ export async function parseTaskFromText(text: string, now: string): Promise<Pars
 // ~200x temps réel sur l'infra Groq. Free tier : 28 800 s/jour (~8h d'audio).
 const GROQ_WHISPER_MODEL = "whisper-large-v3-turbo";
 
-async function transcribeWithGroqWhisper(audioBase64: string, format: string): Promise<string> {
+export async function transcribeWithGroqWhisper(audioBase64: string, format: string): Promise<string> {
   const audioBuffer = Buffer.from(audioBase64, "base64");
   const audioBlob   = new Blob([audioBuffer], { type: `audio/${format}` });
 

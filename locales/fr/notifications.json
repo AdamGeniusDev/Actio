@@ -61,8 +61,7 @@
       },
       "lockScreen": {
         "label": "Remplacer l'écran de verrouillage",
-        "sublabelPro": "L'alarme s'affiche par-dessus l'écran verrouillé",
-        "sublabelLocked": "Disponible avec Pro"
+        "sublabelPro": "L'alarme s'affiche par-dessus l'écran verrouillé"
       },
       "directAction": {
         "label": "Action directe sur notification",

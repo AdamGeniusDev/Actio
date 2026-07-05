@@ -10,9 +10,6 @@
   "states": {
     "error": "Impossible de charger les statistiques pour le moment."
   },
-  "weeklyGoal": {
-    "sectionTitle": "OBJECTIF DE LA SEMAINE"
-  },
   "activity": {
     "sectionTitle": "ACTIVITÉ",
     "subtitle": "Taux de complétion quotidien — appuie sur un jour pour le détail",
@@ -44,7 +41,7 @@
     "days_one": "jour",
     "days_other": "jours",
     "averageScore": "Score moyen",
-    "averageFocus": "Focus moyen",
+    "averageFocus": "Tâches complétées",
     "message": {
       "zero": "Termine une tâche aujourd'hui pour démarrer ta série",
       "low": "Continue, ta série démarre bien",
@@ -57,7 +54,7 @@
   "day": {
     "tasksLabel": "{{completed}} sur {{total}} tâches",
     "stats": {
-      "saved": "Économisé",
+      "saved": "Avec Garant",
       "streak": "Série",
       "managed": "Gérées"
     },

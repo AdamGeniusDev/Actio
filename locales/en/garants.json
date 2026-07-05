@@ -13,7 +13,13 @@
   },
   "card": {
     "alertedAfter": "Alerted after {{minutes}} min",
-    "noActiveTask": "No active task"
+    "noActiveTask": "No active task",
+    "resend": "Resend"
+  },
+  "status": {
+    "pending": "Pending",
+    "accepted": "Accepted",
+    "declined": "Declined"
   },
   "relationships": {
     "family": "Family",
@@ -39,6 +45,10 @@
     "statusAcceptedShort": "Connected"
   },
   "add": {
+    "invite": {
+      "sent": "Invitation sent successfully.",
+      "sendFailed": "Could not send the invitation, please try again."
+    },
     "header": {
       "title": "New Garant",
       "save": "SAVE"

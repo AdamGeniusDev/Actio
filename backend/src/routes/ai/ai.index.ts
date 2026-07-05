@@ -1,8 +1,8 @@
 import { createRouter } from "@/lib/create-app";
 import { authMiddleware } from "@/middlewares/auth.middlewares";
 import { rateLimit } from "@/lib/rate-limit";
-import { parseTaskAudioHandler, parseTaskHandler } from "./ai.handlers";
-import { parseTask, parseTaskAudio } from "./ai.routes";
+import { parseTaskAudioHandler, parseTaskHandler, transcribeAudioHandler } from "./ai.handlers";
+import { parseTask, parseTaskAudio, transcribeAudio } from "./ai.routes";
 
 const aiRouter = createRouter().basePath("/");
 
@@ -11,7 +11,8 @@ aiRouter.use(authMiddleware);
 aiRouter.use(rateLimit({ max: 20, windowMs: 10 * 60 * 1000 }));
 
 aiRouter
-  .openapi(parseTask, parseTaskHandler)
-  .openapi(parseTaskAudio, parseTaskAudioHandler);
+  .openapi(parseTask,        parseTaskHandler)
+  .openapi(parseTaskAudio,   parseTaskAudioHandler)
+  .openapi(transcribeAudio,  transcribeAudioHandler);
 
 export default aiRouter;

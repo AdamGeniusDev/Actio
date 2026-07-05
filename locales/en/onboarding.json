@@ -95,6 +95,7 @@
       },
       "delay": {
         "label": "ALERT DELAY",
+        "lockedNote": "Only available at 15 min on the free plan. Upgrade to Pro to customize this delay.",
         "options": {
           "5min": "5 min",
           "10min": "10 min",

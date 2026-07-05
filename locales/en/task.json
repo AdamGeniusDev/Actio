@@ -54,6 +54,12 @@
     "useCurrentLocation": "Use my current location",
     "locating": "Locating...",
     "locationUnknown": "Current location",
+    "recurrence": "Repeat",
+    "recurrenceNone": "None",
+    "recurrenceDaily": "Every day",
+    "recurrenceWeekdays": "Weekdays",
+    "recurrenceWeekly": "Every week",
+    "recurrenceMonthly": "Every month",
     "submit": "Create task",
     "cancel": "Cancel"
   },
@@ -93,19 +99,21 @@
     },
     "greeting": "Hi! Describe what you need to do, and I'll organize it for you.",
     "tapToSpeak": "Tap to speak",
+    "transcribing": "Transcribing...",
     "listening": "Listening...",
     "analyzing": "Analyzing...",
     "micSampleResult": "Call ONIP printing tomorrow, it's urgent",
     "textPlaceholder": "Or type your request here...",
     "suggestionsLabel": "Suggestions",
     "suggestions": {
-      "suggestion1": "Call ONIP printing",
-      "suggestion2": "Dentist appointment tomorrow",
-      "suggestion3": "Buy coffee"
+      "suggestion1": "Call a client tomorrow at 10am, it's urgent",
+      "suggestion2": "Team meeting Friday at 9:30am",
+      "suggestion3": "Pay an invoice before Thursday evening"
     },
     "detectedLabel": "Detected result",
     "createCta": "Create",
     "modifyCta": "Modify",
+    "cancelCta": "Cancel result",
     "errors": {
       "generic": "The AI assistant is unavailable right now, please try again.",
       "micPermission": "Allow microphone access to dictate a task.",
