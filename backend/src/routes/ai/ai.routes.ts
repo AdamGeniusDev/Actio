@@ -24,7 +24,7 @@ export const parseTask = createRoute({
     body: jsonContentRequired(
       z.object({
         text: z.string().min(1).max(2000),
-        now: z.iso.datetime(), // heure locale du client, pour résoudre "demain"/"dans 2h"
+        now: z.string().min(1), // ISO 8601 avec offset timezone (ex: 2026-07-05T21:00:00+01:00)
       }),
       "Texte à analyser et heure actuelle du client",
     ),
@@ -52,7 +52,7 @@ export const parseTaskAudio = createRoute({
         // (cf. body-limit global dans create-app.ts, défense en profondeur).
         audioBase64: z.string().min(1).max(8_000_000).describe("Audio encodé en base64 (sans préfixe data: URI)"),
         format: z.enum(["wav", "mp3", "m4a", "aac", "ogg", "flac"]).default("m4a"),
-        now: z.iso.datetime(),
+        now: z.string().min(1),
       }),
       "Audio à transcrire/analyser et heure actuelle du client",
     ),

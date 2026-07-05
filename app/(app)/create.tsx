@@ -4,7 +4,7 @@ import Animated, { useSharedValue, useAnimatedStyle, withRepeat, withSequence, w
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Sparkles, Mic, Send, Lock, Crown, Pencil } from 'lucide-react-native';
+import { Sparkles, Mic, Send, Lock, Crown, Pencil, X } from 'lucide-react-native';
 import {
   useAudioRecorder,
   RecordingPresets,
@@ -23,7 +23,7 @@ import { useTasksStore } from '@/stores/tasks.store';
 import { ICON_TYPE_ICON, ICON_TYPE_COLOR } from '@/utils/taskAction.utils';
 import { dateUtils } from '@/utils/date.utils';
 import type { DetectedTask } from '@/lib/aiTaskParser';
-import { useParseTaskFromAudioMutation, useParseTaskFromTextMutation } from '@/hooks/api/useAi';
+import { useParseTaskFromTextMutation, useTranscribeAudioMutation } from '@/hooks/api/useAi';
 import { ApiError } from '@/lib/api/client';
 
 const SUGGESTIONS = ['suggestion1', 'suggestion2', 'suggestion3'] as const;
@@ -79,9 +79,9 @@ export default function CreateAIScreen() {
   const [recording, setRecording] = useState(false);
   const [detected, setDetected]   = useState<DetectedTask | null>(null);
 
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
-  const parseTextMutation  = useParseTaskFromTextMutation();
-  const parseAudioMutation = useParseTaskFromAudioMutation();
+  const recorder          = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const parseTextMutation = useParseTaskFromTextMutation();
+  const transcribeMutation = useTranscribeAudioMutation();
 
   const micScale = useSharedValue(1);
 
@@ -121,16 +121,24 @@ export default function CreateAIScreen() {
       }
 
       const audioBase64 = await new File(uri).base64();
-      setInput('');
-      const result = await parseAudioMutation.mutateAsync({ audioBase64, format: RECORDING_FORMAT });
-      setDetected(result);
+      // Étape 1 : transcription Whisper → texte dans le champ (pour référence/correction)
+      const transcribed = await transcribeMutation.mutateAsync({
+        audioBase64,
+        format: RECORDING_FORMAT,
+      });
+      setInput(transcribed);
+      // Étape 2 : soumission automatique au LLM, comme si l'utilisateur avait tapé le texte
+      if (transcribed.trim()) {
+        const result = await parseTextMutation.mutateAsync(transcribed.trim());
+        setDetected(result);
+      }
     } catch (error) {
       handleApiError(error);
     }
   }
 
   function handleMicPress() {
-    if (parseAudioMutation.isPending) return;
+    if (transcribeMutation.isPending) return;
     if (recording) stopRecording();
     else startRecording();
   }
@@ -172,7 +180,8 @@ export default function CreateAIScreen() {
   }
 
   const micStyle = useAnimatedStyle(() => ({ transform: [{ scale: micScale.value }] }));
-  const isParsing = parseTextMutation.isPending || parseAudioMutation.isPending;
+  const isParsing = parseTextMutation.isPending || transcribeMutation.isPending;
+  const isAnalyzing = parseTextMutation.isPending && !transcribeMutation.isPending;
 
   if (!isPro) {
     return (
@@ -221,7 +230,7 @@ export default function CreateAIScreen() {
 
         {/* ── Micro ────────────────────────────────────────────────────────── */}
         <View className="items-center mb-[24px]">
-          <Pressable onPress={handleMicPress} disabled={parseAudioMutation.isPending}>
+          <Pressable onPress={handleMicPress} disabled={transcribeMutation.isPending}>
             <Animated.View style={micStyle}>
               <View
                 className="w-[88px] h-[88px] rounded-full items-center justify-center"
@@ -234,16 +243,24 @@ export default function CreateAIScreen() {
           <Text className="font-inter-semibold text-label text-text-muted uppercase tracking-widest mt-[12px]">
             {recording
               ? t('ai.listening')
-              : parseAudioMutation.isPending
-                ? t('ai.analyzing')
-                : t('ai.tapToSpeak')}
+              : transcribeMutation.isPending
+                ? t('ai.transcribing')
+                : isAnalyzing
+                  ? t('ai.analyzing')
+                  : t('ai.tapToSpeak')}
           </Text>
         </View>
 
-        {/* ── Saisie texte ─────────────────────────────────────────────────── */}
+        {/* ── Saisie texte — multiline comme WhatsApp (max 5 lignes) ────────── */}
         <View
-          className="flex-row items-center rounded-[14px] px-[16px] mb-[20px]"
-          style={{ height: 52, backgroundColor: '#0D1520', borderWidth: 1.5, borderColor: '#1E3048' }}
+          className="flex-row items-end rounded-[14px] px-[16px] mb-[20px]"
+          style={{
+            minHeight: 52,
+            backgroundColor: '#0D1520',
+            borderWidth: 1.5,
+            borderColor: '#1E3048',
+            paddingVertical: 14,
+          }}
         >
           <TextInput
             value={input}
@@ -252,9 +269,20 @@ export default function CreateAIScreen() {
             placeholderTextColor="#4A6480"
             onSubmitEditing={handleSend}
             editable={!isParsing}
-            style={{ flex: 1, fontFamily: 'Inter-Regular', fontSize: 15, color: '#F0F6FF' }}
+            multiline
+            scrollEnabled
+            style={{
+              flex: 1,
+              fontFamily: 'Inter-Regular',
+              fontSize: 15,
+              color: '#F0F6FF',
+              maxHeight: 5 * 22,
+              textAlignVertical: 'top',
+              paddingTop: 0,
+              paddingBottom: 0,
+            }}
           />
-          <Pressable onPress={handleSend} hitSlop={8} disabled={isParsing}>
+          <Pressable onPress={handleSend} hitSlop={8} disabled={isParsing} style={{ paddingLeft: 10 }}>
             <Send size={18} color={isParsing ? '#4A6480' : '#FF6B1A'} strokeWidth={2} />
           </Pressable>
         </View>
@@ -282,9 +310,14 @@ export default function CreateAIScreen() {
         {/* ── Résultat détecté ─────────────────────────────────────────────── */}
         {detected && (
           <View>
-            <Text className="font-inter-semibold text-label text-accent uppercase tracking-widest mb-[10px] px-[2px]">
-              {t('ai.detectedLabel')}
-            </Text>
+            <View className="flex-row items-center justify-between mb-[10px] px-[2px]">
+              <Text className="font-inter-semibold text-label text-accent uppercase tracking-widest">
+                {t('ai.detectedLabel')}
+              </Text>
+              <Pressable onPress={() => setDetected(null)} hitSlop={8}>
+                <X size={16} color="#4A6480" strokeWidth={2} />
+              </Pressable>
+            </View>
             <View
               className="rounded-2xl px-[16px] py-[16px] border"
               style={{ backgroundColor: 'rgba(255,107,26,0.06)', borderColor: '#FF6B1A' }}
