@@ -21,9 +21,7 @@ export const auth = betterAuth({
   }),
   emailAndPassword: {
     enabled: true,
-    // SECURITY NOTE: repasser à true avant la mise en prod publique — sinon
-    // un compte peut être créé avec l'email de quelqu'un d'autre sans preuve.
-    requireEmailVerification: false,
+    requireEmailVerification: true,
   },
   emailVerification: {
     sendVerificationEmail: async ({ user, url }) => {

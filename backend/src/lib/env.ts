@@ -5,7 +5,7 @@ const envSchema = z.object({
   DATABASE_URL: z.url(),
   PORT: z.string().default("8000").transform(Number),
   LOG_LEVEL: z.enum(["info", "warn", "error", "debug", "trace", "fatal"]).default("info"),
-  PUBLIC_BASE_URL: z.url().default("http://localhost:8000"),
+  PUBLIC_BASE_URL: z.url(),
   ALLOWED_ORIGIN: z.string().optional(),
 
   BETTER_AUTH_SECRET: z.string().min(16, "BETTER_AUTH_SECRET doit faire au moins 16 caractères — génère une vraie valeur avec `openssl rand -base64 32`"),
@@ -13,6 +13,7 @@ const envSchema = z.object({
   // Liste séparée par des virgules : Google émet un client ID par plateforme.
   GOOGLE_CLIENT_ID: z.string().min(1).transform((value) => value.split(",").map((id) => id.trim())),
   GOOGLE_CLIENT_SECRET: z.string().min(1),
+  GOOGLE_PLACES_API_KEY: z.string().min(1),
 
   // OpenRouter — plus utilisé activement (remplacé par Groq), conservé pour compatibilité.
   // Groq — transcription Whisper (audio → texte) + parsing LLM (Llama 3.3 70B).

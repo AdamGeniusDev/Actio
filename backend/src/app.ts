@@ -5,6 +5,8 @@ import env from "@/lib/env";
 import aiRouter from "@/routes/ai/ai.index";
 import notificationsRouter from "@/routes/notifications/notifications.index";
 import subscriptionsRouter from "@/routes/subscriptions/subscriptions.index";
+import garantsRouter from "@/routes/garants/garants.index";
+import placesRouter from "@/routes/places/places.index";
 
 const app = createApp();
 
@@ -19,7 +21,9 @@ app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 const apiRouter = createRouter()
   .route("/", notificationsRouter)
   .route("/", aiRouter)
-  .route("/", subscriptionsRouter);
+  .route("/", subscriptionsRouter)
+  .route("/", garantsRouter)
+  .route("/", placesRouter);
 
 app.route("/api", apiRouter);
 

@@ -1,4 +1,5 @@
 import { boolean, index, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 // Forme imposée par l'adaptateur Drizzle de better-auth — ne pas renommer
 // sans mettre à jour lib/auth.ts.
@@ -88,6 +89,26 @@ export const subscriptions = pgTable("subscriptions", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+// Consentement explicite RGPD — un garant doit accepter avant de recevoir
+// des alertes. Token = UUID unique envoyé par email, expire après 7 jours.
+export const garantInviteStatus = pgEnum("garant_invite_status", ["pending", "accepted", "declined"]);
+
+export const garantInvites = pgTable("garant_invites", {
+  id:          uuid("id").primaryKey().defaultRandom(),
+  userId:      text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  userName:    text("user_name").notNull(),
+  garantEmail: text("garant_email").notNull(),
+  garantName:  text("garant_name").notNull(),
+  token:       text("token").notNull().unique().default(sql`gen_random_uuid()`),
+  status:      garantInviteStatus("status").notNull().default("pending"),
+  expiresAt:   timestamp("expires_at").notNull(),
+  respondedAt: timestamp("responded_at"),
+  createdAt:   timestamp("created_at").notNull().defaultNow(),
+}, (table) => [
+  index("garant_invites_token_idx").on(table.token),
+  index("garant_invites_user_email_idx").on(table.userId, table.garantEmail),
+]);
+
 const schema = {
   user,
   session,
@@ -95,6 +116,7 @@ const schema = {
   verification,
   pendingNotifications,
   subscriptions,
+  garantInvites,
 };
 
 export default schema;
