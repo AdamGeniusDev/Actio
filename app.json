@@ -9,10 +9,20 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.adam.actio",
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Actio a besoin de ta position pour te rappeler tes tâches selon le lieu.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Actio a besoin de ta position en arrière-plan pour te rappeler tes tâches même quand l'app est fermée.",
+        "UIBackgroundModes": ["location"]
+      }
     },
     "android": {
       "package": "com.adam.actio",
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyCMBEvFguDpmbypcXwMPIwdsCEQpP0N6tE"
+        }
+      },
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -24,7 +34,16 @@
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS",
         "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.SCHEDULE_EXACT_ALARM",
+        "android.permission.USE_EXACT_ALARM",
+        "android.permission.USE_FULL_SCREEN_INTENT",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.VIBRATE",
+        "android.permission.WAKE_LOCK",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
       ]
     },
     "web": {
@@ -80,7 +99,16 @@
       "expo-secure-store",
       "expo-image",
       "expo-audio",
-      "@react-native-google-signin/google-signin"
+      [
+        "expo-notifications",
+        {
+          "color": "#FF6B1A"
+        }
+      ],
+      "@react-native-google-signin/google-signin",
+      "expo-asset",
+      "@react-native-community/datetimepicker",
+      "./plugins/withNotifeeAndroid.js"
     ],
     "experiments": {
       "typedRoutes": true,

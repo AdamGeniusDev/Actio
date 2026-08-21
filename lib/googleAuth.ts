@@ -25,9 +25,21 @@ export async function signInWithGoogle(): Promise<GoogleIdToken | null> {
 
   try {
     await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    // Une fois authentifié une première fois, le SDK garde une session native
+    // active et signIn() renvoie alors silencieusement le même compte sans
+    // jamais réafficher le sélecteur. On force la déconnexion native avant
+    // chaque tentative pour que l'utilisateur puisse toujours choisir/changer
+    // de compte — sans effet sur la session app elle-même (token/cookie),
+    // gérée séparément par better-auth.
+    await GoogleSignin.signOut().catch(() => {});
     const result = await GoogleSignin.signIn();
 
-    if (result.type !== 'success' || !result.data.idToken) return null;
+    if (result.type !== 'success' || !result.data.idToken) {
+      if (__DEV__) {
+        console.error('[googleAuth] signIn sans idToken exploitable :', JSON.stringify(result));
+      }
+      return null;
+    }
 
     // accessToken vient d'un appel séparé ; best-effort, optionnel côté serveur.
     let accessToken: string | undefined;
@@ -42,6 +54,9 @@ export async function signInWithGoogle(): Promise<GoogleIdToken | null> {
   } catch (error) {
     if (isErrorWithCode(error) && error.code === statusCodes.SIGN_IN_CANCELLED) {
       return null;
+    }
+    if (__DEV__) {
+      console.error('[googleAuth] signInWithGoogle a échoué :', isErrorWithCode(error) ? error.code : error, error);
     }
     throw error;
   }

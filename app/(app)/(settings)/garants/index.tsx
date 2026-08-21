@@ -1,15 +1,17 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState, useEffect } from 'react';
 import { View, Text, ScrollView, Pressable, TextInput, Image } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Search, Plus, Info, UserRound } from 'lucide-react-native';
+import { Search, Plus, Info, UserRound, Clock, CheckCircle, XCircle, RefreshCw } from 'lucide-react-native';
 
 import { Shadows } from '@/constants/theme';
 import { SafeScreenView } from '@/components/layout/SafeScreenView';
 import { ScreenHeader } from '@/components/layout/ScreenHeader';
-import { useGarantsStore, type Garant, type Relationship } from '@/stores/garants.store';
+import { useGarantsStore, type Garant, type Relationship, type InviteStatus } from '@/stores/garants.store';
 import { GarantActionsSheet, type GarantActionsSheetHandle } from '@/components/garants/GarantActionsSheet';
+import { garantsApi } from '@/lib/api/garantsApi';
+import { useSendGarantInvite } from '@/hooks/api/useGarants';
 
 // ─── RelationshipBadge ───────────────────────────────────────────────────────
 
@@ -65,33 +67,63 @@ function GarantAvatar({ photoUrl, isActive }: { photoUrl?: string; isActive: boo
   );
 }
 
-// ─── GarantCard (actif) ───────────────────────────────────────────────────
+// ─── InviteStatusBadge ────────────────────────────────────────────────────
 
-function GarantCard({ garant, onPress }: { garant: Garant; onPress: () => void }) {
+const INVITE_STATUS_CONFIG: Record<InviteStatus, { color: string; Icon: React.ElementType; labelKey: string }> = {
+  pending:  { color: '#FFB800', Icon: Clock,       labelKey: 'status.pending'  },
+  accepted: { color: '#00D68F', Icon: CheckCircle,  labelKey: 'status.accepted' },
+  declined: { color: '#FF3B5C', Icon: XCircle,      labelKey: 'status.declined' },
+};
+
+function InviteStatusBadge({ status }: { status: InviteStatus }) {
+  const { t } = useTranslation('garants');
+  const { color, Icon, labelKey } = INVITE_STATUS_CONFIG[status];
+  return (
+    <View className="flex-row items-center gap-[4px] px-[8px] py-[3px] rounded-full" style={{ backgroundColor: `${color}18` }}>
+      <Icon size={11} color={color} strokeWidth={2} />
+      <Text className="font-inter-bold text-caption" style={{ color, includeFontPadding: false }}>{t(labelKey)}</Text>
+    </View>
+  );
+}
+
+// ─── GarantCard ───────────────────────────────────────────────────────────
+
+function GarantCard({ garant, onPress, onResend }: { garant: Garant; onPress: () => void; onResend?: () => void }) {
   const { t } = useTranslation('garants');
   const fullName = `${garant.firstName} ${garant.lastName}`.trim();
+  const showResend = garant.mode === 'app' && garant.inviteStatus !== 'accepted';
 
   return (
     <Pressable
       onPress={onPress}
       className="flex-row items-center bg-card rounded-2xl px-[16px] py-[14px] mb-[12px] border-l-[3px]"
-      style={[Shadows.card, { borderLeftColor: '#2ECC71' }]}
+      style={[Shadows.card, { borderLeftColor: garant.inviteStatus === 'accepted' ? '#2ECC71' : '#FFB800' }]}
     >
       <GarantAvatar photoUrl={garant.photoUrl} isActive={garant.isActive} />
 
       <View className="flex-1">
-        <View className="flex-row items-center justify-between mb-[2px]">
-          <Text
-            className="font-inter-semibold text-body-m text-text-primary flex-shrink mr-[8px]"
-            numberOfLines={1}
-          >
+        <View className="flex-row items-center justify-between mb-[4px]">
+          <Text className="font-inter-semibold text-body-m text-text-primary flex-shrink mr-[8px]" numberOfLines={1}>
             {fullName}
           </Text>
           <RelationshipBadge relationship={garant.relationship} />
         </View>
-        <Text className="font-inter-regular text-body-s text-text-muted">
-          {t('card.alertedAfter', { minutes: garant.alertDelayMinutes })}
-        </Text>
+        {garant.mode === 'app' && garant.inviteStatus && (
+          <View className="flex-row items-center gap-[8px]">
+            <InviteStatusBadge status={garant.inviteStatus} />
+            {showResend && onResend && (
+              <Pressable onPress={onResend} hitSlop={8} className="flex-row items-center gap-[4px]">
+                <RefreshCw size={11} color="#4A6480" strokeWidth={2} />
+                <Text className="font-inter-medium" style={{ fontSize: 11, color: '#4A6480' }}>{t('card.resend')}</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+        {garant.mode === 'direct' && (
+          <Text className="font-inter-regular text-body-s text-text-muted">
+            {t('card.alertedAfter', { minutes: garant.alertDelayMinutes })}
+          </Text>
+        )}
       </View>
     </Pressable>
   );
@@ -175,8 +207,27 @@ export default function GarantsScreen() {
   const insets  = useSafeAreaInsets();
   const [search, setSearch] = useState('');
 
-  const garants = useGarantsStore((s) => s.garants);
-  const sheetRef = useRef<GarantActionsSheetHandle>(null);
+  const garants        = useGarantsStore((s) => s.garants);
+  const setInviteStatus = useGarantsStore((s) => s.setInviteStatus);
+  const sheetRef        = useRef<GarantActionsSheetHandle>(null);
+  const sendInvite      = useSendGarantInvite();
+
+  // Synchro des statuts de consentement depuis le backend pour tous les garants mode 'app'
+  useEffect(() => {
+    const appGarants = garants.filter((g) => g.mode === 'app' && g.email);
+    if (!appGarants.length) return;
+
+    Promise.allSettled(
+      appGarants.map(async (g) => {
+        const status = await garantsApi.getStatus(g.email!);
+        if (status !== 'not_invited' && status !== g.inviteStatus) {
+          setInviteStatus(g.id, status);
+        }
+      }),
+    );
+  // Volontairement pas de dépendances — on sync une seule fois à l'ouverture
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -186,11 +237,14 @@ export default function GarantsScreen() {
     );
   }, [garants, search]);
 
-  const active   = filtered.filter((g) => g.isActive);
-  const inactive = filtered.filter((g) => !g.isActive);
-
   function openActions(garant: Garant) {
     sheetRef.current?.present(garant);
+  }
+
+  async function handleResend(garant: Garant) {
+    if (!garant.email) return;
+    const name = `${garant.firstName} ${garant.lastName}`.trim();
+    await sendInvite.mutateAsync({ garantEmail: garant.email, garantName: name });
   }
 
   return (
@@ -222,34 +276,20 @@ export default function GarantsScreen() {
           />
         </View>
 
-        {/* ── Actifs ──────────────────────────────────────────────────────── */}
-        {active.length > 0 && (
+        {/* ── Tous les garants ────────────────────────────────────────────── */}
+        {filtered.length > 0 && (
           <View className="mb-[28px]">
-            <View className="flex-row items-center gap-[6px] mb-[14px] px-[4px]">
-              <View className="w-[6px] h-[6px] rounded-full" style={{ backgroundColor: '#2ECC71' }} />
-              <Text className="font-inter-semibold text-label text-text-muted uppercase tracking-widest">
-                {t('sections.active')}
-              </Text>
-            </View>
-            {active.map((g) => (
-              <GarantCard key={g.id} garant={g} onPress={() => openActions(g)} />
+            {filtered.map((g) => (
+              <GarantCard
+                key={g.id}
+                garant={g}
+                onPress={() => openActions(g)}
+                onResend={() => handleResend(g)}
+              />
             ))}
           </View>
         )}
 
-        {/* ── Inactifs ────────────────────────────────────────────────────── */}
-        {inactive.length > 0 && (
-          <View className="mb-[28px]">
-            <Text className="font-inter-semibold text-label text-text-muted uppercase tracking-widest mb-[14px] px-[4px]">
-              {t('sections.inactive')}
-            </Text>
-            {inactive.map((g) => (
-              <InactiveGarantCard key={g.id} garant={g} onPress={() => openActions(g)} />
-            ))}
-          </View>
-        )}
-
-        {/* ── Aucun résultat ──────────────────────────────────────────────── */}
         {filtered.length === 0 && (
           <View className="items-center py-[40px]">
             <Text className="font-inter-regular text-body-m text-text-muted">
@@ -258,7 +298,6 @@ export default function GarantsScreen() {
           </View>
         )}
 
-        {/* ── Comment ça marche ──────────────────────────────────────────── */}
         <InfoBox />
       </ScrollView>
 

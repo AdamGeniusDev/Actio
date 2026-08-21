@@ -1,0 +1,6 @@
+node_modules/
+.expo/
+android/
+bun.lock
+*.pdf
+*.lock

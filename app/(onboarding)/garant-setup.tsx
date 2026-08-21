@@ -17,7 +17,7 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import * as Contacts from 'expo-contacts';
-import { presentContactPickerAsync } from 'expo-contacts/legacy';
+import { Contact } from 'expo-contacts';
 
 import { Animation } from '@/constants/theme';
 import { Badge } from '@/components/ui/Badge';
@@ -33,6 +33,9 @@ type Delay = '5min' | '10min' | '15min' | '30min' | '1h';
 
 const RELATIONS: Relation[] = ['family', 'friend', 'colleague'];
 const DELAYS: Delay[]       = ['5min', '10min', '15min', '30min', '1h'];
+// Même délai gratuit que GarantEditForm/new.tsx — un seul Garant peut être créé
+// gratuitement, avec ce délai fixe (les autres nécessitent Pro).
+const FREE_DELAY: Delay = '15min';
 
 // Exemple dans l'aperçu tant qu'aucun rappel réel n'existe
 const EXAMPLE_REMINDER = 'Prendre mes médicaments';
@@ -113,20 +116,24 @@ function DelayPills({
   value,
   onChange,
   getLabel,
+  isPro,
 }: {
   value: Delay;
   onChange: (v: Delay) => void;
   getLabel: (v: Delay) => string;
+  isPro: boolean;
 }) {
   return (
     <View className="flex-row flex-wrap gap-sm">
       {DELAYS.map((opt) => {
         const selected = opt === value;
+        const locked   = !isPro && opt !== FREE_DELAY;
         return (
           <Pressable
             key={opt}
-            onPress={() => onChange(opt)}
-            style={
+            onPress={() => { if (!locked) onChange(opt); }}
+            disabled={locked}
+            style={[
               selected
                 ? {
                     shadowColor: '#FF6B1A',
@@ -135,8 +142,9 @@ function DelayPills({
                     shadowOffset: { width: 0, height: 0 },
                     elevation: 3,
                   }
-                : undefined
-            }
+                : undefined,
+              { opacity: locked ? 0.35 : 1 },
+            ]}
             className={`px-lg py-sm rounded-full border ${
               selected ? 'border-accent bg-accent-muted' : 'border-border bg-transparent'
             }`}
@@ -168,7 +176,7 @@ export default function GarantSetupScreen() {
   const [contactName, setContactName] = useState<string | null>(null);
   const [firstName,   setFirstName]   = useState('');
   const [relation,    setRelation]    = useState<Relation>('family');
-  const [delay,       setDelay]       = useState<Delay>('15min');
+  const [delay,       setDelay]       = useState<Delay>(FREE_DELAY);
   const [autoMessage, setAutoMessage] = useState('');
   const [saving,      setSaving]      = useState(false);
 
@@ -212,11 +220,12 @@ export default function GarantSetupScreen() {
         return;
       }
 
-      const contact = await presentContactPickerAsync();
+      const contact = await Contact.presentPicker();
       if (contact) {
-        const name = contact.firstName || contact.name?.split(' ')[0] || '';
-        setContactName(contact.name ?? name);
-        setFirstName(name);
+        const fullName = await contact.getFullName();
+        const givenName = await contact.getGivenName();
+        setContactName(fullName ?? givenName ?? '');
+        setFirstName(givenName ?? fullName?.split(' ')[0] ?? '');
       }
     } catch {
       // Picker non disponible → saisie manuelle uniquement
@@ -318,13 +327,22 @@ export default function GarantSetupScreen() {
 
           {/* Délai d'alerte */}
           <View className="gap-sm">
-            <Text className="font-inter-semibold text-label text-text-secondary uppercase">
-              {t('garant.fields.delay.label')}
-            </Text>
+            <View className="flex-row items-center gap-sm">
+              <Text className="font-inter-semibold text-label text-text-secondary uppercase">
+                {t('garant.fields.delay.label')}
+              </Text>
+              {!isPro && <Badge label="PRO" variant="accent" />}
+            </View>
+            {!isPro && (
+              <Text className="font-inter-regular text-body-s text-text-muted">
+                {t('garant.fields.delay.lockedNote')}
+              </Text>
+            )}
             <DelayPills
               value={delay}
               onChange={setDelay}
               getLabel={(v) => t(`garant.fields.delay.options.${v}`)}
+              isPro={isPro}
             />
           </View>
 

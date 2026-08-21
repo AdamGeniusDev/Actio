@@ -6,7 +6,6 @@ import { SafeScreenView } from '@/components/layout/SafeScreenView';
 import { ScreenHeader } from '@/components/layout/ScreenHeader';
 import { PeriodToggle } from '@/components/stats/PeriodToggle';
 import { StreakHeroCard } from '@/components/stats/StreakHeroCard';
-import { WeeklyGoalCard } from '@/components/stats/WeeklyGoalCard';
 import { ActivityBarChart } from '@/components/stats/ActivityBarChart';
 import { CategoryDonutChart } from '@/components/stats/CategoryDonutChart';
 import { RecentActivityTable } from '@/components/stats/RecentActivityTable';
@@ -41,7 +40,6 @@ export default function StatsScreen() {
         {data && (
           <View className="gap-3xl">
             <StreakHeroCard overview={data.overview} />
-            <WeeklyGoalCard goal={data.weeklyGoal} />
             <ActivityBarChart data={data.activity} />
             <CategoryDonutChart data={data.breakdown} />
             <RecentActivityTable data={data.recent} />

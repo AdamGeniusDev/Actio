@@ -47,13 +47,7 @@ export default function PlanningScreen() {
     [monthRef],
   );
 
-  // ── Sections vue semaine
-  const sections = useMemo(
-    () => weekDays.map(day => ({ day, data: taskMap.get(dateKey(day)) ?? [] })).filter(s => s.data.length > 0),
-    [weekDays, taskMap],
-  );
-
-  // ── Tâches du jour sélectionné (vue mois)
+  // ── Tâches du jour sélectionné (partagé entre vue semaine et vue mois)
   const selectedDayTasks = useMemo(
     () => taskMap.get(dateKey(selectedDay)) ?? [],
     [selectedDay, taskMap],
@@ -157,9 +151,9 @@ export default function PlanningScreen() {
                   const key      = dateKey(day);
                   const isActive = isSameDay(day, selectedDay);
                   const isTod    = isToday(day);
-                  const tasks    = taskMap.get(key) ?? [];
-                  const dots     = Math.min(tasks.length, 3);
-                  const color    = resolveDotColor(tasks);
+                  const dayTasks = taskMap.get(key) ?? [];
+                  const dots     = Math.min(dayTasks.length, 3);
+                  const color    = resolveDotColor(dayTasks);
 
                   return (
                     <Pressable
@@ -229,9 +223,9 @@ export default function PlanningScreen() {
                   const inMonth  = day.getMonth() === monthRef.getMonth();
                   const isActive = isSameDay(day, selectedDay);
                   const isTod    = isToday(day);
-                  const tasks    = taskMap.get(key) ?? [];
-                  const dots     = Math.min(tasks.length, 3);
-                  const color    = resolveDotColor(tasks, inMonth);
+                  const dayTasks = taskMap.get(key) ?? [];
+                  const dots     = Math.min(dayTasks.length, 3);
+                  const color    = resolveDotColor(dayTasks, inMonth);
 
                   return (
                     <Pressable
@@ -271,68 +265,42 @@ export default function PlanningScreen() {
       </View>
 
       {/* ═══════════════════════════════════════════════════════
-          ZONE SCROLLABLE — uniquement le détail des tâches.
+          ZONE SCROLLABLE — tâches du jour sélectionné.
+          Comportement identique en vue semaine et vue mois.
       ════════════════════════════════════════════════════════ */}
       <ScrollView
         className="flex-1"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 32 }}
       >
-        {view === 'week' ? (
-          sections.length === 0 ? (
-            <View className="items-center py-3xl px-lg">
-              <Text className="font-inter-regular text-body-m text-text-muted text-center">
-                {t('empty.week')}
-              </Text>
-            </View>
-          ) : (
-            sections.map(({ day, data }) => {
-              const isTod = isToday(day);
-              return (
-                <View key={dateKey(day)} className="px-lg mb-xl">
-                  <View className="flex-row items-center justify-between mb-sm">
-                    <Text className={`font-inter-bold text-[13px] tracking-[0.6px] ${isTod ? 'text-accent' : 'text-text-secondary'}`}>
-                      {buildDayLabel(day, daysFull, months)}
-                    </Text>
-                    <View className="flex-row items-center gap-sm">
-                      <View className="bg-subtle rounded-full px-[10px] py-1">
-                        <Text className="font-inter-bold text-[10px] text-text-secondary tracking-[0.6px]">
-                          {t('section.taskCount', { count: data.length })}
-                        </Text>
-                      </View>
-                      {isTod && (
-                        <View
-                          className="bg-accent-muted rounded-full px-[10px] py-1"
-                          style={{ borderWidth: 1, borderColor: 'rgba(255, 107, 26, 0.33)' }}
-                        >
-                          <Text className="font-inter-bold text-[10px] text-accent tracking-[0.6px]">
-                            {t('nav.todayTag')}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-                  </View>
-                  <View style={{ gap: 10 }}>
-                    {data.map((task: Task) => <TaskCard key={task.id} task={task} />)}
-                  </View>
-                </View>
-              );
-            })
-          )
-        ) : selectedDayTasks.length > 0 ? (
+        {selectedDayTasks.length > 0 ? (
           <View className="px-lg">
             <View className="flex-row items-center justify-between mb-sm">
-              <Text className="font-inter-bold text-[13px] tracking-[0.6px] text-text-secondary">
+              <Text className={`font-inter-bold text-[12px] tracking-[0.6px] ${isToday(selectedDay) ? 'text-accent' : 'text-text-secondary'}`}>
                 {buildDayLabel(selectedDay, daysFull, months)}
               </Text>
-              <View className="bg-subtle rounded-full px-[10px] py-1">
-                <Text className="font-inter-bold text-[10px] text-text-secondary tracking-[0.6px]">
-                  {t('section.taskCount', { count: selectedDayTasks.length })}
-                </Text>
+              <View className="flex-row items-center gap-sm">
+                <View className="bg-subtle rounded-full px-[10px] py-1">
+                  <Text className="font-inter-bold text-[10px] text-text-secondary tracking-[0.6px]">
+                    {t('section.taskCount', { count: selectedDayTasks.length })}
+                  </Text>
+                </View>
+                {isToday(selectedDay) && (
+                  <View
+                    className="bg-accent-muted rounded-full px-[10px] py-1"
+                    style={{ borderWidth: 1, borderColor: 'rgba(255, 107, 26, 0.33)' }}
+                  >
+                    <Text className="font-inter-bold text-[10px] text-accent tracking-[0.6px]">
+                      {t('nav.todayTag')}
+                    </Text>
+                  </View>
+                )}
               </View>
             </View>
             <View style={{ gap: 10 }}>
-              {selectedDayTasks.map((task: Task) => <TaskCard key={task.id} task={task} />)}
+              {selectedDayTasks.map((task: Task) => (
+                <TaskCard key={task.id} task={task} />
+              ))}
             </View>
           </View>
         ) : (

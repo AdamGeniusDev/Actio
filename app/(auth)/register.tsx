@@ -11,6 +11,7 @@ import Animated, {
 import { User, Mail, Lock, Eye, EyeOff, Check } from 'lucide-react-native';
 
 import { SafeScreenView } from '@/components/layout/SafeScreenView';
+import { Logo } from '@/components/ui/Logo';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { GoogleIcon } from '@/components/ui/GoogleIcon';
@@ -46,6 +47,7 @@ export default function RegisterScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [checked, setChecked] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<keyof RegisterForm, string>>>({});
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   const strength = getPasswordStrength(password);
 
@@ -86,6 +88,11 @@ export default function RegisterScreen() {
   };
 
   const handleGoogleSignIn = async () => {
+    // Si on relance signIn() pendant qu'un appel précédent est encore en cours
+    // (double-tap), le SDK natif rejette avec "Sign-in in progress" — on
+    // bloque donc dès l'appui, avant même que la mutation ne démarre.
+    if (googleLoading) return;
+    setGoogleLoading(true);
     try {
       const idToken = await signInWithGoogle();
       if (!idToken) return;
@@ -96,13 +103,16 @@ export default function RegisterScreen() {
           const message = error instanceof ApiError ? error.message : t('register.errors.generic');
           addToast({ message, type: 'error' });
         },
+        onSettled: () => setGoogleLoading(false),
       });
+      return;
     } catch {
       addToast({ message: t('register.errors.googleUnavailable'), type: 'error' });
     }
+    setGoogleLoading(false);
   };
 
-  const isLoading = registerMutation.isPending || googleMutation.isPending;
+  const isLoading = registerMutation.isPending || googleMutation.isPending || googleLoading;
 
   return (
     <SafeScreenView withTabBar={false}>
@@ -111,7 +121,11 @@ export default function RegisterScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        <View className="flex-1 px-4">
+        <View className="flex-1 px-4 justify-center">
+          <View className="items-center mb-3xl">
+            <Logo size={36} />
+          </View>
+
           {/* Title */}
           <Text className="font-space-bold text-display-l text-text-primary mb-xs">
             {t('register.title')}

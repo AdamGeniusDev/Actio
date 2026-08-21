@@ -1,74 +1,165 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, Pressable, Linking } from 'react-native';
+import { View, Text, Pressable, Linking, Vibration } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withSpring,
   withTiming,
+  withRepeat,
+  withSequence,
   runOnJS,
 } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import dayjs from 'dayjs';
+import { useAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { Phone, Video, Check, ChevronDown } from 'lucide-react-native';
 
-import { Gradients, Shadows, Animation } from '@/constants/theme';
-import { Button } from '@/components/ui/Button';
-import { IconBadge } from '@/components/ui/IconBadge';
+import { Shadows, Animation } from '@/constants/theme';
 import { GlowBackground, type GlowBlobConfig } from '@/components/ui/GlowBackground';
 import { SnoozeSheet, type SnoozeSheetHandle } from '@/components/tasks/SnoozeSheet';
 import { useAlarmStore } from '@/stores/alarm.store';
 import { useTaskById, useTasksStore } from '@/stores/tasks.store';
+import { useAuthStore } from '@/stores/auth.store';
+import { useNotificationSettingsStore, PRESET_SOUND_IDS, type PresetSoundId } from '@/stores/notificationSettings.store';
 import { ICON_TYPE_ICON, ICON_TYPE_COLOR, buildActionUrl } from '@/utils/taskAction.utils';
 import { dateUtils } from '@/utils/date.utils';
 
-// ─── Lueurs — variante orange/chaude, distincte du reste de l'app ───────────
+const ALARM_SOUND_FILES: Record<PresetSoundId, number> = {
+  classic: require('@/assets/sounds/alarm-classic.mp3'),
+  soft:    require('@/assets/sounds/alarm-soft.mp3'),
+  digital: require('@/assets/sounds/alarm-digital.mp3'),
+};
 
+function isPresetSoundId(id: string): id is PresetSoundId {
+  return (PRESET_SOUND_IDS as readonly string[]).includes(id);
+}
+
+// ─── Lueurs ──────────────────────────────────────────────────────────────────
 function getAlarmGlowBlobs(width: number, height: number): GlowBlobConfig[] {
   return [
-    { id: 'alarmGlow1', color: '#FF6B1A', size: 520, peakOpacity: 0.5,  top: -160,            left: -160,           rangeX: 28, rangeY: 22, duration: 8600 },
-    { id: 'alarmGlow2', color: '#FF8C42', size: 460, peakOpacity: 0.4,  top: height * 0.5,    left: width - 260,    rangeX: 26, rangeY: 30, duration: 9800 },
-    { id: 'alarmGlow3', color: '#FF3D00', size: 500, peakOpacity: 0.45, top: height - 360,    left: width * 0.35,   rangeX: 30, rangeY: 24, duration: 7400 },
+    { id: 'alarm1', color: '#C86400', size: 680, peakOpacity: 0.38, top: -240, left: -200, rangeX: 20, rangeY: 16, duration: 9200 },
+    { id: 'alarm2', color: '#E07200', size: 480, peakOpacity: 0.30, top: height * 0.56, left: width - 180, rangeX: 26, rangeY: 28, duration: 11000 },
   ];
 }
 
 const SWIPE_DISMISS_THRESHOLD = 120;
+const ALARM_DURATION_MS = 120_000; // 2 minutes
 
 export function AlarmOverlay() {
-  const { t }    = useTranslation('task');
-  const { t: tF } = useTranslation('filters');
+  const { t }     = useTranslation('task');
   const { state, config, dismiss, snooze } = useAlarmStore();
-  const task   = useTaskById(config?.taskId);
+  const task        = useTaskById(config?.taskId);
   const completeTask = useTasksStore((s) => s.completeTask);
-  const snoozeTask    = useTasksStore((s) => s.snoozeTask);
+  const snoozeTask   = useTasksStore((s) => s.snoozeTask);
 
   const snoozeSheetRef = useRef<SnoozeSheetHandle>(null);
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow]  = useState(() => new Date());
 
+  // ── Sonnerie ────────────────────────────────────────────────────────────────
+  const isPro            = useAuthStore((s) => s.user?.isPro ?? false);
+  const alarmSoundId     = useNotificationSettingsStore((s) => s.alarmSoundId);
+  const persistentAlarm  = useNotificationSettingsStore((s) => s.persistentAlarm);
+  const customSounds     = useNotificationSettingsStore((s) => s.customSounds);
+  const vibrationEnabled = useNotificationSettingsStore((s) => s.vibrationEnabled);
+
+  const soundSource = useMemo(() => {
+    if (isPresetSoundId(alarmSoundId)) return ALARM_SOUND_FILES[alarmSoundId];
+    const custom = customSounds.find((s) => s.uri === alarmSoundId);
+    return custom ? { uri: custom.uri } : ALARM_SOUND_FILES.classic;
+  }, [alarmSoundId, customSounds]);
+
+  const alarmPlayer = useAudioPlayer(soundSource);
+
+  // Son + vibration + auto-dismiss
+  useEffect(() => {
+    if (state !== 'ringing') {
+      try { alarmPlayer.pause(); } catch {}
+      try { alarmPlayer.seekTo(0); } catch {}
+      Vibration.cancel();
+      return;
+    }
+
+    const loopForever = isPro && persistentAlarm;
+
+    setAudioModeAsync({
+      shouldPlayInBackground: true,
+      playsInSilentMode: true,
+      interruptionMode: 'doNotMix',
+    }).catch(() => {});
+
+    alarmPlayer.loop = true;
+    try { alarmPlayer.seekTo(0); } catch {}
+    try { alarmPlayer.play(); } catch {}
+
+    // Vibration — patron d'alarme répété (off/on en ms)
+    if (vibrationEnabled) {
+      Vibration.vibrate([0, 600, 300, 600, 300, 600, 800], true);
+    }
+
+    // Après 2 min : stoppe son + vibration + ferme l'overlay automatiquement
+    let stopTimeout: ReturnType<typeof setTimeout> | null = null;
+    if (!loopForever) {
+      stopTimeout = setTimeout(() => {
+        try { alarmPlayer.pause(); } catch {}
+        Vibration.cancel();
+        dismiss();
+      }, ALARM_DURATION_MS);
+    }
+
+    return () => {
+      if (stopTimeout) clearTimeout(stopTimeout);
+      setAudioModeAsync({ shouldPlayInBackground: false }).catch(() => {});
+      try { alarmPlayer.pause(); } catch {}
+      try { alarmPlayer.seekTo(0); } catch {}
+      Vibration.cancel();
+    };
+  // dismiss est une action Zustand stable — pas dans les deps intentionnellement
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, isPro, persistentAlarm, vibrationEnabled, alarmPlayer]);
+
+  // Horloge en direct
   useEffect(() => {
     if (state !== 'ringing') return;
     const interval = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(interval);
   }, [state]);
 
+  // ── Animations ──────────────────────────────────────────────────────────────
   const translateY = useSharedValue(0);
+  const shakeX     = useSharedValue(0);
 
-  function handleIgnore() {
-    dismiss();
-  }
+  // Shake — 3 oscillations rapides toutes les ~3s pour imiter une vraie alarme
+  useEffect(() => {
+    if (state !== 'ringing') {
+      shakeX.value = withTiming(0, { duration: 100 });
+      return;
+    }
+    shakeX.value = withRepeat(
+      withSequence(
+        withTiming(-10, { duration: 55 }),
+        withTiming( 10, { duration: 55 }),
+        withTiming(- 7, { duration: 50 }),
+        withTiming(  7, { duration: 50 }),
+        withTiming(- 3, { duration: 40 }),
+        withTiming(  3, { duration: 40 }),
+        withTiming(  0, { duration: 30 }),
+        withTiming(  0, { duration: 2700 }), // pause entre chaque salve
+      ),
+      -1,
+      false,
+    );
+    return () => { shakeX.value = withTiming(0, { duration: 100 }); };
+  }, [state, shakeX]);
 
-  // Mémoïsé — sinon ce geste (et sa logique interne) serait recréé à chaque
-  // rendu de l'overlay, même quand l'alarme est idle (state !== 'ringing').
+  function handleIgnore() { dismiss(); }
+
   const pan = useMemo(
     () => Gesture.Pan()
-      .onUpdate((e) => {
-        translateY.value = Math.max(0, e.translationY);
-      })
+      .onUpdate((e) => { translateY.value = Math.max(0, e.translationY); })
       .onEnd(() => {
         if (translateY.value > SWIPE_DISMISS_THRESHOLD) {
-          translateY.value = withTiming(800, { duration: 200 }, () => {
-            runOnJS(handleIgnore)();
-          });
+          translateY.value = withTiming(800, { duration: 200 }, () => runOnJS(handleIgnore)());
         } else {
           translateY.value = withSpring(0, Animation.spring.snappy);
         }
@@ -77,15 +168,19 @@ export function AlarmOverlay() {
     [],
   );
 
-  const panStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-    opacity:   1 - Math.min(translateY.value / 400, 0.6),
+  // translateY (swipe) + translateX (shake) combinés dans un seul style animé
+  const mainStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: translateY.value },
+      { translateX: shakeX.value },
+    ],
+    opacity: 1 - Math.min(translateY.value / 400, 0.6),
   }));
 
   if (state !== 'ringing' || !task || !config) return null;
 
-  const Icon       = ICON_TYPE_ICON[task.iconType];
-  const iconColor  = ICON_TYPE_COLOR[task.iconType];
+  const Icon           = ICON_TYPE_ICON[task.iconType];
+  const iconColor      = ICON_TYPE_COLOR[task.iconType];
   const isVideoMeeting = task.iconType === 'event' && !!task.action;
 
   function handleQuickSnooze(minutes: number) {
@@ -110,112 +205,126 @@ export function AlarmOverlay() {
       <GlowBackground blobs={getAlarmGlowBlobs} />
 
       <GestureDetector gesture={pan}>
-        <Animated.View
-          style={[panStyle, { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 }]}
-        >
-          {/* ── Heure / date ──────────────────────────────────────────────── */}
-          <Text
-            className="font-clash-bold text-text-primary"
-            style={{ fontSize: 64, letterSpacing: -2, color: '#FFD9B8' }}
-          >
-            {dateUtils.formatTime(now.toISOString())}
+        <Animated.View style={[mainStyle, { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28 }]}>
+
+          {/* ── Icône standalone ──────────────────────────────────────────── */}
+          <View style={{
+            width: 72, height: 72, borderRadius: 36,
+            backgroundColor: 'rgba(13, 21, 32, 0.80)',
+            alignItems: 'center', justifyContent: 'center',
+            marginBottom: 18,
+            borderWidth: 1, borderColor: 'rgba(42, 69, 96, 0.6)',
+          }}>
+            <Icon size={28} color={iconColor} strokeWidth={1.8} />
+          </View>
+
+          {/* ── Titre ─────────────────────────────────────────────────────── */}
+          <Text numberOfLines={2} style={{
+            fontFamily: 'SpaceGrotesk-Bold', fontSize: 20,
+            color: '#FF6B1A', textAlign: 'center',
+            marginBottom: 6, lineHeight: 26,
+          }}>
+            {task.title}
           </Text>
-          <Text className="font-inter-medium text-body-s text-text-secondary uppercase tracking-[3px] mt-[8px] mb-[32px]">
+
+          {/* ── Date ──────────────────────────────────────────────────────── */}
+          <Text style={{
+            fontFamily: 'Inter-Medium', fontSize: 12,
+            color: '#4A6480', textTransform: 'uppercase',
+            letterSpacing: 2, textAlign: 'center', marginBottom: 28,
+          }}>
             {dayjs(now).format('dddd D MMMM YYYY')}
           </Text>
 
-          {/* ── Carte de la tâche ─────────────────────────────────────────── */}
-          <View
-            className="w-full flex-row items-center gap-[14px] bg-card rounded-2xl px-[16px] py-[16px] mb-[28px] border-l-[3px]"
-            style={[{ borderLeftColor: iconColor }, Shadows.card]}
-          >
-            <IconBadge icon={Icon} color={iconColor} size={46} iconSize={20} opacityHex="26" />
-            <View className="flex-1">
-              <Text className="font-inter-semibold text-body-l text-text-primary" numberOfLines={2}>
-                {task.title}
-              </Text>
-              <View className="flex-row items-center gap-[8px] mt-[6px]">
-                <View className="bg-deep rounded-full px-[10px] py-[3px]">
-                  <Text className="font-inter-medium text-caption text-text-secondary">
-                    {dateUtils.formatTime(task.scheduledAt)}
-                  </Text>
-                </View>
-                <View className="bg-deep rounded-full px-[10px] py-[3px]">
-                  <Text className="font-inter-medium text-caption text-text-secondary">
-                    {tF(task.category)}
-                  </Text>
-                </View>
-              </View>
-            </View>
-          </View>
+          {/* ── Heure — Space Grotesk Bold ────────────────────────────────── */}
+          <Text style={{
+            fontFamily: 'SpaceGrotesk-Bold', fontSize: 82,
+            color: '#FFFFFF', letterSpacing: -3, marginBottom: 36, lineHeight: 88,
+          }}>
+            {dateUtils.formatTime(now.toISOString())}
+          </Text>
 
-          {/* ── Action directe ────────────────────────────────────────────── */}
+          {/* ── Action principale ─────────────────────────────────────────── */}
           {task.action && (
-            <Pressable onPress={handlePrimaryAction} style={{ width: '100%', marginBottom: 14 }}>
-              <View
-                className="flex-row items-center justify-center gap-[10px] rounded-2xl h-[58px]"
-                style={[{ backgroundColor: '#FF6B1A' }, Shadows.accent]}
-              >
-                {isVideoMeeting ? (
-                  <Video size={20} color="#FFFFFF" strokeWidth={2} />
-                ) : (
-                  <Phone size={20} color="#FFFFFF" strokeWidth={2} />
-                )}
-                <Text className="font-inter-bold text-body-l text-white">
+            <Pressable onPress={handlePrimaryAction} style={{ width: '100%', marginBottom: 12 }}>
+              <View style={[{
+                flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+                gap: 10, borderRadius: 18, height: 58, backgroundColor: '#FF6B1A',
+              }, Shadows.accent]}>
+                {isVideoMeeting
+                  ? <Video  size={20} color="#FFFFFF" strokeWidth={2} />
+                  : <Phone  size={20} color="#FFFFFF" strokeWidth={2} />}
+                <Text style={{ fontFamily: 'Inter-Bold', fontSize: 16, color: '#FFFFFF' }}>
                   {task.action.label}
                 </Text>
               </View>
             </Pressable>
           )}
 
-          {/* ── Snooze rapide ──────────────────────────────────────────────── */}
+          {/* ── C'est fait ! — transparent + bordure verte ────────────────── */}
+          <Pressable onPress={handleComplete} style={{
+            width: '100%', height: 58, borderRadius: 18, marginBottom: 18,
+            flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10,
+            backgroundColor: 'rgba(16, 185, 129, 0.10)',
+            borderWidth: 1.5, borderColor: 'rgba(16, 185, 129, 0.32)',
+          }}>
+            <Check size={20} color="#10B981" strokeWidth={2.5} />
+            <Text style={{ fontFamily: 'Inter-Bold', fontSize: 16, color: '#10B981' }}>
+              {`${t('alarm.done')}`}
+            </Text>
+          </Pressable>
+
+          {/* ── Snooze : +5min / +15min / Demain ─────────────────────────── */}
           {config.snoozeCount < config.maxSnooze && (
-            <View className="flex-row gap-[10px] w-full mb-[14px]">
-              {[5, 30].map((m) => (
+            <View style={{ flexDirection: 'row', gap: 10, width: '100%', marginBottom: 28 }}>
+              {[5, 15].map((m) => (
                 <Pressable
                   key={m}
                   onPress={() => handleQuickSnooze(m)}
                   onLongPress={() => snoozeSheetRef.current?.present(task.id)}
-                  className="flex-1 items-center justify-center rounded-full py-[12px]"
-                  style={{ backgroundColor: '#121E2E', borderWidth: 1, borderColor: '#2A4560' }}
+                  style={{
+                    flex: 1, alignItems: 'center', justifyContent: 'center',
+                    borderRadius: 50, paddingVertical: 13,
+                    backgroundColor: 'rgba(13, 21, 32, 0.70)',
+                    borderWidth: 1, borderColor: '#1E3048',
+                  }}
                 >
-                  <Text className="font-inter-semibold text-body-s text-text-secondary">+{m}min</Text>
+                  <Text style={{ fontFamily: 'Inter-SemiBold', fontSize: 14, color: '#8BA3BE' }}>
+                    +{m}min
+                  </Text>
                 </Pressable>
               ))}
               <Pressable
-                onPress={() => handleQuickSnooze(60 * 14)} // demain matin (~14h plus tard que maintenant en moyenne)
+                onPress={() => handleQuickSnooze(60 * 14)}
                 onLongPress={() => snoozeSheetRef.current?.present(task.id)}
-                className="flex-1 items-center justify-center rounded-full py-[12px]"
-                style={{ backgroundColor: '#121E2E', borderWidth: 1, borderColor: '#2A4560' }}
+                style={{
+                  flex: 1, alignItems: 'center', justifyContent: 'center',
+                  borderRadius: 50, paddingVertical: 13,
+                  backgroundColor: 'rgba(13, 21, 32, 0.70)',
+                  borderWidth: 1, borderColor: '#1E3048',
+                }}
               >
-                <Text className="font-inter-semibold text-body-s text-text-secondary">{t('snooze.tomorrow')}</Text>
+                <Text style={{ fontFamily: 'Inter-SemiBold', fontSize: 14, color: '#8BA3BE' }}>
+                  {t('snooze.tomorrow')}
+                </Text>
               </Pressable>
             </View>
           )}
 
-          {/* ── C'est fait ! ──────────────────────────────────────────────── */}
-          <View style={{ width: '100%', marginBottom: 20 }}>
-            <Button
-              label={`✓  ${t('alarm.done')}`}
-              variant="success"
-              size="l"
-              fullWidth
-              onPress={handleComplete}
-            />
-          </View>
-
+          {/* ── Ignorer ───────────────────────────────────────────────────── */}
           <Pressable onPress={handleIgnore}>
-            <Text className="font-inter-medium text-body-s text-text-muted underline">
+            <Text style={{ fontFamily: 'Inter-Medium', fontSize: 14, color: '#4A6480', textDecorationLine: 'underline' }}>
               {t('alarm.ignore')}
             </Text>
           </Pressable>
 
-          <View className="flex-row items-center gap-[6px] mt-[18px]">
-            <ChevronDown size={14} color="#4A6480" strokeWidth={2} />
-            <Text className="font-inter-medium text-caption text-text-muted uppercase tracking-widest">
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 16 }}>
+            <ChevronDown size={14} color="#3A5470" strokeWidth={2} />
+            <Text style={{ fontFamily: 'Inter-Medium', fontSize: 11, color: '#3A5470', textTransform: 'uppercase', letterSpacing: 3 }}>
               {t('alarm.swipeHint')}
             </Text>
           </View>
+
         </Animated.View>
       </GestureDetector>
 

@@ -51,9 +51,7 @@
     "noGarants": "Aucun garant actif — ajoutez-en un dans Réglages.",
     "locationSubtitle": "L'alerte se déclenche à votre arrivée, pas à une heure précise",
     "locationProNote": "Disponible avec Pro — alerte déclenchée par votre arrivée à un lieu plutôt qu'à une heure fixe.",
-    "useCurrentLocation": "Utiliser ma position actuelle",
-    "locating": "Localisation en cours...",
-    "locationUnknown": "Position actuelle",
+    "chooseLocation": "Choisir un lieu",
     "recurrence": "Répétition",
     "recurrenceNone": "Aucune",
     "recurrenceDaily": "Chaque jour",
@@ -61,7 +59,10 @@
     "recurrenceWeekly": "Chaque semaine",
     "recurrenceMonthly": "Chaque mois",
     "submit": "Créer la tâche",
-    "cancel": "Annuler"
+    "cancel": "Annuler",
+    "onArrive": "En arrivant",
+    "onLeave": "En partant"
+
   },
   "edit": {
     "title": "Modifier la tâche",

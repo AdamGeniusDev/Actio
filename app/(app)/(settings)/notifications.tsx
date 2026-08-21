@@ -4,6 +4,7 @@ import Animated, { useSharedValue, useAnimatedStyle, withSpring, withTiming, int
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
+import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,6 +31,9 @@ import { SafeScreenView } from '@/components/layout/SafeScreenView';
 import { ScreenHeader } from '@/components/layout/ScreenHeader';
 import { Toggle } from '@/components/ui/Toggle';
 import { useAuthStore } from '@/stores/auth.store';
+import { useAlarmStore } from '@/stores/alarm.store';
+import { useTasksStore } from '@/stores/tasks.store';
+import { scheduleTaskAlarm } from '@/lib/notifications';
 import {
   useNotificationSettingsStore,
   PRESET_SOUND_IDS,
@@ -730,14 +734,9 @@ export default function NotificationsScreen() {
 
             <ToggleRow
               label={t('sections.advanced.lockScreen.label')}
-              sublabel={
-                isPro
-                  ? t('sections.advanced.lockScreen.sublabelPro')
-                  : t('sections.advanced.lockScreen.sublabelLocked')
-              }
+              sublabel={t('sections.advanced.lockScreen.sublabelPro')}
               value={settings.lockScreenOverride}
               onChange={(v) => set('lockScreenOverride', v)}
-              locked={!isPro}
             />
             <Divider />
 
@@ -754,8 +753,22 @@ export default function NotificationsScreen() {
         <View className="items-center mt-[8px]">
           <TestAlarmButton
             label={t('testAlarm')}
-            onPress={() => {
-              // TODO [notifications]: déclencher expo-notifications avec settings.alarmSoundId
+            onPress={async () => {
+              // Étape 1 : ring() direct → teste l'AlarmOverlay et le son immédiatement
+              // sans passer par le système de notifications (le chemin le plus direct).
+              const tasks = useTasksStore.getState().tasks.filter((t) => t.status !== 'completed');
+              if (tasks.length > 0) {
+                useAlarmStore.getState().ring(tasks[0].id);
+                return;
+              }
+              // Pas de tâche disponible → planifie via notifee dans 3s
+              // (crée une "tâche test" fictive qui ne sera pas retrouvée dans le store,
+              // mais la notification elle-même sert de test du chemin notification)
+              await scheduleTaskAlarm(
+                '__test__',
+                t('testAlarm'),
+                new Date(Date.now() + 3000),
+              );
             }}
           />
         </View>

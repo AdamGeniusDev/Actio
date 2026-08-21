@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { View, Text, FlatList, Pressable, Image, ScrollView } from 'react-native';
+import dayjs from 'dayjs';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
@@ -10,7 +11,7 @@ import Animated, {
   withTiming,
   Easing,
 } from 'react-native-reanimated';
-import { Plus, Search, Bell, Clock, Calendar, ChevronRight } from 'lucide-react-native';
+import { Plus, Search, Bell, Clock, Calendar, ChevronRight, Clock12, Flashlight } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 
 import { SafeScreenView } from '@/components/layout/SafeScreenView';
@@ -21,11 +22,11 @@ import { useGarantsStore } from '@/stores/garants.store';
 import { useUIStore } from '@/stores/ui.store';
 import { getLocalNotifications } from '@/utils/notifications.utils';
 import { useTodayLabel } from '@/hooks/useTodayLabel';
+import { useGreeting } from '@/hooks/useGreeting';
+import { useAuthStore } from '@/stores/auth.store';
 import type { Task, TaskCategory } from '@/types/task.types';
 
-const USER_NAME = 'Alex'; // TODO: remplacer par useAuthStore().user?.name
-
-const IMMINENT_THRESHOLD_MS = 30 * 60 * 1000; // 30 minutes
+const IMMINENT_THRESHOLD_MS = 5 * 60 * 1000; // 5 minutes
 
 // ─── Filtres ─────────────────────────────────────────────────────────────────
 // labelKey = clé SANS préfixe namespace (namespace 'filters' géré par useTranslation)
@@ -46,6 +47,15 @@ export default function HomeScreen() {
   const openTaskSheet = useUIStore((s) => s.openTaskSheet);
   const [activeFilter, setActiveFilter] = useState<TaskCategory | null>(null);
   const todayLabel  = useTodayLabel();
+  const greeting    = useGreeting();
+  const user        = useAuthStore((s) => s.user);
+  const avatarInitials = useMemo(() => {
+    const words = (user?.name ?? '').trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return '?';
+    return words.length === 1
+      ? words[0].slice(0, 2).toUpperCase()
+      : (words[0][0] + words[words.length - 1][0]).toUpperCase();
+  }, [user?.name]);
 
   const notificationCount = useMemo(
     () => getLocalNotifications(tasks, garants).length,
@@ -69,16 +79,26 @@ export default function HomeScreen() {
 
   const filteredTasks = useMemo(() => {
     return sortedTasks.filter((task) => {
-      if (nextTask && task.id === nextTask.id) return false;
+      if (task.status === 'completed') return false;
       if (activeFilter === null) return true;
       return task.category === activeFilter;
     });
-  }, [sortedTasks, activeFilter, nextTask]);
+  }, [sortedTasks, activeFilter]);
 
-  const completedCount  = sortedTasks.filter((task) => task.status === 'completed').length;
-  const inProgressCount = sortedTasks.filter((task) => task.status === 'in_progress').length;
-  const remainingCount  = sortedTasks.length - completedCount - inProgressCount;
-  const progress = sortedTasks.length > 0 ? completedCount / sortedTasks.length : 0;
+  // Statistiques "Votre journée" = seulement les tâches du jour en cours.
+  // Les tâches des jours passés (complétées ou non) ne doivent pas gonfler
+  // les compteurs du jour.
+  const todayTasks = useMemo(
+    () => sortedTasks.filter((t) => dayjs(t.scheduledAt).isSame(dayjs(), 'day')),
+    [sortedTasks],
+  );
+  const completedCount  = todayTasks.filter((t) => t.status === 'completed').length;
+  const inProgressCount = todayTasks.filter((t) => t.status === 'in_progress').length;
+  const remainingCount  = todayTasks.filter((t) => t.status !== 'completed' && t.status !== 'in_progress').length;
+  const progress        = todayTasks.length > 0 ? completedCount / todayTasks.length : 0;
+
+  // Vrai quand toutes les tâches non-complétées ont été traitées
+  const allPendingDone = hasTasks && sortedTasks.every((t) => t.status === 'completed');
 
   return (
     <SafeScreenView className="flex-1 bg-background" withGradient>
@@ -86,10 +106,10 @@ export default function HomeScreen() {
       <View className="flex-row items-center justify-between px-4 py-md">
         <View className="flex-row items-center gap-md">
           <View className="w-10 h-10 rounded-full bg-accent items-center justify-center">
-            <Text className="font-clash-bold text-body-m text-white">AD</Text>
+            <Text className="font-clash-bold text-body-m text-white">{avatarInitials}</Text>
           </View>
           <Text className="font-inter-semibold text-body-l text-text-primary">
-            {t('greeting', { name: USER_NAME })}
+            {greeting}
           </Text>
         </View>
         <View className="flex-row items-center gap-lg">
@@ -122,7 +142,7 @@ export default function HomeScreen() {
               <View className="bg-card border border-border rounded-xl p-lg mb-xl">
                 <View className="flex-row items-center justify-between mb-sm">
                   <Text className="font-inter-semibold text-label text-text-secondary">
-                    🗓️ {todayLabel}
+                    {todayLabel}
                   </Text>
                   <View className="bg-warning-muted rounded-full px-sm py-xs flex-row items-center gap-xs">
                     <Text className="text-body-s">🔥</Text>
@@ -215,7 +235,19 @@ export default function HomeScreen() {
           ) : null
         }
         ListEmptyComponent={
-          <EmptyDashboard onAddTask={() => openTaskSheet()} />
+          !hasTasks ? (
+            <EmptyDashboard onAddTask={() => openTaskSheet()} />
+          ) : allPendingDone ? (
+            <View className="items-center px-[24px] py-[32px]">
+              <Text style={{ fontSize: 44 }}>🎉</Text>
+              <Text className="font-space-bold text-display-s text-text-primary text-center mt-[12px] mb-[8px]">
+                {t('all_done_title')}
+              </Text>
+              <Text className="font-inter-regular text-body-m text-text-secondary text-center leading-[22px]">
+                {t('all_done_subtitle')}
+              </Text>
+            </View>
+          ) : null
         }
         renderItem={({ item }) => <TaskCard task={item} />}
       />
@@ -251,7 +283,7 @@ function NextTaskCard({ task }: { task: Task }) {
   return (
     <View className="mb-xl">
       <View className="flex-row items-center gap-xs mb-sm">
-        <Text className="text-body-s">{isImminent ? '⏰' : '⚡'}</Text>
+        <Text className="text-body-s">{isImminent ? <Clock12 size={14} className='text-accent' /> : <Flashlight size={14} className='text-amber-300' />}</Text>
         <Text className="font-inter-semibold text-label text-accent">
           {isImminent ? t('imminent_label') : t('next_label')}
         </Text>

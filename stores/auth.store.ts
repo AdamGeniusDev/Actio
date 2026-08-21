@@ -3,6 +3,10 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { secureStorage } from '@/lib/secureStorage';
 import type { User } from '@/types/user.types';
 
+// ─── Dev override ─────────────────────────────────────────────────────────────
+// Mettre à false (ou supprimer ce bloc) avant de lancer en production.
+const DEV_FORCE_PRO = __DEV__;
+
 interface AuthState {
   isAuthenticated: boolean;
   hasSeenOnboarding: boolean;
@@ -26,18 +30,22 @@ interface AuthState {
 
 export const useAuthStore = create<AuthState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       isAuthenticated: false,
       hasSeenOnboarding: false,
       token: null,
       user: null,
 
       setOnboardingComplete: () => set({ hasSeenOnboarding: true }),
-      setAuthenticated: (token, user) => set({ isAuthenticated: true, token, user }),
+      setAuthenticated: (token, user) => set({
+        isAuthenticated: true,
+        token,
+        user: DEV_FORCE_PRO ? { ...user, isPro: true } : user,
+      }),
       setToken: (token) => set({ token }),
       setProStatus: (isPro, currentPeriodEnd) => set((state) => ({
         user: state.user
-          ? { ...state.user, isPro, hasEverSubscribed: state.user.hasEverSubscribed || isPro, currentPeriodEnd }
+          ? { ...state.user, isPro: DEV_FORCE_PRO || isPro, hasEverSubscribed: state.user.hasEverSubscribed || isPro, currentPeriodEnd }
           : state.user,
       })),
       updateUser: (patch) => set((state) => ({
@@ -48,6 +56,12 @@ export const useAuthStore = create<AuthState>()(
     {
       name: 'auth-storage',
       storage: createJSONStorage(() => secureStorage),
+      // Après rechargement depuis le storage (déjà connecté) : applique le patch dev
+      onRehydrateStorage: () => (state) => {
+        if (DEV_FORCE_PRO && state?.user && !state.user.isPro) {
+          state.user = { ...state.user, isPro: true };
+        }
+      },
     }
   )
 );

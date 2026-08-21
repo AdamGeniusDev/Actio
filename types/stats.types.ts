@@ -4,14 +4,6 @@ export interface StatsOverview {
   averageScore: number;       // pourcentage, ex. 87
   tasksCompleted: number;
   currentStreak: number;      // jours consécutifs
-  averageFocusHours: number;  // ex. 4.2
-}
-
-export interface WeeklyGoal {
-  title: string;
-  description: string;
-  current: number;
-  target: number;
 }
 
 export interface ActivityDay {
@@ -43,7 +35,6 @@ export interface RecentActivityEntry {
 
 export interface StatsData {
   overview: StatsOverview;
-  weeklyGoal: WeeklyGoal;
   activity: ActivityDay[];
   breakdown: CategoryBreakdown[];
   recent: RecentActivityEntry[];
@@ -68,7 +59,7 @@ export interface DailyStatsDetail {
   completionRate: number;     // 0-100
   tasksCompleted: number;
   tasksTotal: number;
-  timeSavedMinutes: number;   // temps économisé estimé (ex: tâches groupées, automatisations)
+  garantProtectedCount: number; // nb de tâches avec une alerte Garant ce jour-là
   streakDelta: number;        // variation du streak ce jour-là (+1, 0, -1…)
   urgentManaged: number;      // nb de tâches urgentes traitées
   aiInsight: AiInsightSegment[];

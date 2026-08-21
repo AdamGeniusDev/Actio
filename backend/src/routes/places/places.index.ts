@@ -1,9 +1,7 @@
 import { Hono } from "hono";
 import env from "@/lib/env";
 
-// Proxy vers Google Places — la clé ne quitte jamais le serveur. Adapte la
-// structure de ce fichier (zod-openapi, controller séparé, etc.) si tes
-// autres routes suivent un pattern différent de celui-ci.
+// Proxy vers Google Places — la clé ne quitte jamais le serveur.
 const placesRouter = new Hono();
 
 placesRouter.get("/places/autocomplete", async (c) => {
@@ -19,7 +17,7 @@ placesRouter.get("/places/autocomplete", async (c) => {
   url.searchParams.set("input", input);
   url.searchParams.set("key", env.GOOGLE_PLACES_API_KEY);
   url.searchParams.set("language", "fr");
-//   url.searchParams.set("components", "country:bj"). (il s'agit donc ici de la restriction géographique, mais je ne l'ai pas activée pour que la recherche soit plus large)
+  url.searchParams.set("components", "country:bj");
   if (lat && lng) {
     url.searchParams.set("location", `${lat},${lng}`);
     url.searchParams.set("radius", "50000");
@@ -29,10 +27,11 @@ placesRouter.get("/places/autocomplete", async (c) => {
   const data = (await res.json()) as {
     predictions: { place_id: string; description: string }[];
     status: string;
+    error_message?: string;
   };
 
   if (data.status !== "OK" && data.status !== "ZERO_RESULTS") {
-    console.error(`[places] Google a répondu ${data.status}`);
+    console.error(`[places] Google a répondu ${data.status}: ${data.error_message ?? 'pas de détail fourni'}`);
     return c.json({ predictions: [] }, 502);
   }
 
@@ -54,9 +53,11 @@ placesRouter.get("/places/details", async (c) => {
   const data = (await res.json()) as {
     result?: { geometry?: { location?: { lat: number; lng: number } }; formatted_address?: string; name?: string };
     status: string;
+    error_message?: string;
   };
 
   if (data.status !== "OK" || !data.result?.geometry?.location) {
+    console.error(`[places] Google a répondu ${data.status}: ${data.error_message ?? 'pas de détail fourni'}`);
     return c.json({ error: "Lieu introuvable" }, 404);
   }
 

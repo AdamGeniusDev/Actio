@@ -393,7 +393,7 @@ export default function PricingScreen() {
           badgeLabel={t('pricing.pro.badge')}
           ctaLabel={t('pricing.pro.cta')}
           onPress={() => router.push({
-            pathname: '/(app)/(pro)/checkout',
+            pathname: '/checkout',
             params: {
               plan: yearly ? 'yearly' : 'monthly',
               price: current.amount,

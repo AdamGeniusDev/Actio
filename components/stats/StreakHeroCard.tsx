@@ -19,7 +19,7 @@ function getStreakMessage(t: TFunction, streak: number): string {
 
 export function StreakHeroCard({ overview }: Props) {
   const { t } = useTranslation('stats');
-  const { currentStreak, averageScore, averageFocusHours } = overview;
+  const { currentStreak, averageScore, tasksCompleted } = overview;
 
   return (
     <View className="overflow-hidden rounded-xl border border-border" style={Shadows.accent}>
@@ -58,7 +58,7 @@ export function StreakHeroCard({ overview }: Props) {
           <View className="w-px bg-border opacity-50 mx-lg" style={{ height: 32 }} />
           <View className="flex-1 gap-0.5">
             <Text className="font-space-bold text-display-s text-text-primary">
-              {averageFocusHours}h
+              {tasksCompleted}
             </Text>
             <Text className="font-inter-regular text-caption text-text-secondary">
               {t('streak.averageFocus')}

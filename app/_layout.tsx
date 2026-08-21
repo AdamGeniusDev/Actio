@@ -1,5 +1,11 @@
 import '@/lib/i18n';
+// Doit être importé avant tout rendu React pour enregistrer onBackgroundEvent
+import '@/lib/alarmBackground';
+import '@/lib/geofencing';
+import '@/lib/notifications';
+import { consumePendingAlarm } from '@/lib/alarmBackground';
 import { useEffect } from 'react';
+import { AppState, Platform } from 'react-native';
 import { Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { PortalHost } from '@rn-primitives/portal';
@@ -17,32 +23,73 @@ import { SessionGate } from '@/components/auth/SessionGate';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
+import * as Notifications from 'expo-notifications';
+import notifee, { EventType } from '@notifee/react-native';
+import { useAlarmStore } from '@/stores/alarm.store';
+
 // Appelé au niveau module — garde le splash visible pendant le chargement
 SplashScreen.preventAutoHideAsync();
 
-// ▶ expo-notifications — module natif, nécessite un build development.
-// Décommenter ce bloc + l'appel à useAlarmNotificationListener() dans
-// RootLayout une fois rebuildé : capte le tap sur la notification d'alarme
-// (programmée par lib/notifications.ts) et réveille l'AlarmOverlay avec la
-// bonne tâche, même si l'app était fermée.
-//
-// import * as Notifications from 'expo-notifications';
-// import { useAlarmStore } from '@/stores/alarm.store';
-//
-// function useAlarmNotificationListener() {
-//   useEffect(() => {
-//     const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-//       const data = response.notification.request.content.data as { taskId?: string; type?: string };
-//       if (data?.type === 'alarm' && data.taskId) {
-//         useAlarmStore.getState().ring(data.taskId);
-//       }
-//     });
-//     return () => sub.remove();
-//   }, []);
-// }
+function ringFromAlarmData(data: unknown) {
+  const { taskId, type } = (data ?? {}) as { taskId?: string; type?: string };
+  if (type === 'alarm' && taskId) useAlarmStore.getState().ring(taskId);
+}
+
+// iOS — les alarmes sont programmées via expo-notifications (cf.
+// lib/notifications.ts) ; capte le tap sur la notification et réveille
+// l'AlarmOverlay avec la bonne tâche, même si l'app était fermée.
+function useAlarmNotificationListener() {
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      ringFromAlarmData(response.notification.request.content.data);
+    });
+    return () => sub.remove();
+  }, []);
+}
+
+// Android — trois cas à couvrir :
+//  1. App au premier plan → onForegroundEvent(DELIVERED) → ring()
+//  2. App en arrière-plan → onBackgroundEvent(DELIVERED) dans alarmBackground.ts
+//     écrit dans MMKV → AppState 'active' ici lit MMKV → ring()
+//  3. App tuée, relancée par tap ou full-screen intent → getInitialNotification() → ring()
+function useAlarmNotifeeListener() {
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+
+    // Cas 3 — app lancée par notification ou intent plein écran
+    notifee.getInitialNotification().then((initial) => {
+      if (initial) ringFromAlarmData(initial.notification.data);
+    });
+
+    // Cas 2 — alarme sonnée en arrière-plan et stockée dans MMKV
+    const taskId = consumePendingAlarm();
+    if (taskId) useAlarmStore.getState().ring(taskId);
+
+    // Cas 2 bis — retour au premier plan après full-screen intent ou manuelle
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      const pending = consumePendingAlarm();
+      if (pending) useAlarmStore.getState().ring(pending);
+    });
+
+    // Cas 1 — app déjà au premier plan
+    const foregroundSub = notifee.onForegroundEvent(({ type, detail }) => {
+      if (type === EventType.PRESS || type === EventType.DELIVERED) {
+        ringFromAlarmData(detail.notification?.data);
+      }
+    });
+
+    return () => {
+      appStateSub.remove();
+      foregroundSub();
+    };
+  }, []);
+}
 
 export default function RootLayout() {
-  // useAlarmNotificationListener(); // ▶ décommenter avec le bloc ci-dessus une fois rebuildé
+  useAlarmNotificationListener();
+  useAlarmNotifeeListener();
   const [loaded, error] = useFonts({
     'ClashDisplay-Bold':     require('../assets/fonts/ClashDisplay-Bold.otf'),
     'SpaceGrotesk-Bold':     require('../assets/fonts/SpaceGrotesk-Bold.ttf'),

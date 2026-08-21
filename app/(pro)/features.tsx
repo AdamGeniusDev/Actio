@@ -319,7 +319,7 @@ export default function FeaturesScreen() {
           size="l"
           fullWidth
           rightIcon={ArrowRight}
-          onPress={() => router.push('/(app)/(pro)/pricing' as any)}
+          onPress={() => router.push('/pricing' as any)}
         />
         <Text className="font-inter-regular text-body-s text-text-muted text-center mt-[12px]">
           {t('cta.trial')}

@@ -1,7 +1,10 @@
 export const CONFIG = {
   api: {
     baseUrl: process.env.EXPO_PUBLIC_API_URL ?? 'https://api.actio.app',
-    timeout: 10_000,
+    // Le plan gratuit Render met le service en veille après inactivité — le
+    // réveil + démarrage peut prendre 20-40s avant de répondre. Un timeout
+    // plus court coupe la requête avant que le serveur ait fini de démarrer.
+    timeout: 45_000,
   },
   support: {
     // TODO: remplacer par une adresse pro avant publication (domaine actio.app)

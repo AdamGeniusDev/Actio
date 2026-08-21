@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import {
   View, Text, ScrollView, Pressable,
   TextInput, KeyboardAvoidingView, Platform, Alert,
@@ -21,6 +21,7 @@ import { ScreenHeader } from '@/components/layout/ScreenHeader';
 import { Button } from '@/components/ui/Button';
 import { Toggle } from '@/components/ui/Toggle';
 import { useAuthStore } from '@/stores/auth.store';
+import { useUIStore } from '@/stores/ui.store';
 import { createGarantAppSchema, createGarantDirectSchema } from '@/utils/validator';
 import {
   useGarantsStore,
@@ -29,6 +30,7 @@ import {
   type GarantMode,
   type DelayMinutes,
 } from '@/stores/garants.store';
+import { useSendGarantInvite } from '@/hooks/api/useGarants';
 
 const RELATIONSHIPS: Relationship[] = ['family', 'friend', 'colleague', 'other'];
 
@@ -592,8 +594,10 @@ export default function AddGarantScreen() {
   const { t }      = useTranslation('garants');
   const router     = useRouter();
   const insets     = useSafeAreaInsets();
-  const isPro      = useAuthStore(s => s.user?.isPro ?? false);
-  const addGarant  = useGarantsStore((s) => s.addGarant);
+  const isPro          = useAuthStore(s => s.user?.isPro ?? false);
+  const addGarant      = useGarantsStore((s) => s.addGarant);
+  const addToast       = useUIStore((s) => s.addToast);
+  const sendInvite     = useSendGarantInvite();
 
   const [mode, setMode] = useState<GarantMode>('app');
 
@@ -627,24 +631,30 @@ export default function AddGarantScreen() {
     if (phone) setContact(phone);
   }
 
-  function handleSave() {
+  const handleSave = useCallback(async () => {
     if (mode === 'app') {
       const result = createGarantAppSchema.safeParse({ email: inviteEmail });
       if (!result.success) {
         Alert.alert(t('add.validation.emailRequired'));
         return;
       }
+      const garantName = result.data.email.split('@')[0] ?? 'Garant';
       addGarant({
         mode:         'app',
-        firstName:    result.data.email.split('@')[0] ?? '',
+        firstName:    garantName,
         lastName:     '',
         email:        result.data.email,
         inviteStatus: 'pending',
         relationship,
         alertDelayMinutes: delayMinutes,
       });
-      // TODO [API]: appeler sendGarantInvitation — le garant reçoit un email
-      // avec un lien pour accepter et télécharger l'app
+
+      // Envoi de l'email de consentement — best-effort, non bloquant
+      sendInvite
+        .mutateAsync({ garantEmail: result.data.email, garantName })
+        .then(() => addToast({ message: t('add.invite.sent'), type: 'success' }))
+        .catch(() => addToast({ message: t('add.invite.sendFailed'), type: 'warning' }));
+
     } else {
       const result = createGarantDirectSchema.safeParse({ firstName, lastName });
       if (!result.success) {
@@ -668,7 +678,7 @@ export default function AddGarantScreen() {
     }
 
     router.back();
-  }
+  }, [mode, inviteEmail, firstName, lastName, contact, emailEnabled, smsEnabled, whatsappEnabled, relationship, delayMinutes, isPro, addGarant, addToast, sendInvite, router, t]);
 
   const previewFirstName = mode === 'app'
     ? (inviteEmail.split('@')[0] ?? '')

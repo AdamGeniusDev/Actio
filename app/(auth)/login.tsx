@@ -25,6 +25,7 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<keyof LoginForm, string>>>({});
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   const loginMutation = useLoginMutation();
   const googleMutation = useGoogleSignInMutation();
@@ -53,6 +54,11 @@ export default function LoginScreen() {
   };
 
   const handleGoogleSignIn = async () => {
+    // Si on relance signIn() pendant qu'un appel précédent est encore en cours
+    // (double-tap), le SDK natif rejette avec "Sign-in in progress" — on
+    // bloque donc dès l'appui, avant même que la mutation ne démarre.
+    if (googleLoading) return;
+    setGoogleLoading(true);
     try {
       const idToken = await signInWithGoogle();
       if (!idToken) return; // annulé par l'utilisateur, pas une erreur à afficher
@@ -63,13 +69,16 @@ export default function LoginScreen() {
           const message = error instanceof ApiError ? error.message : t('login.errors.generic');
           addToast({ message, type: 'error' });
         },
+        onSettled: () => setGoogleLoading(false),
       });
+      return;
     } catch {
       addToast({ message: t('login.errors.googleUnavailable'), type: 'error' });
     }
+    setGoogleLoading(false);
   };
 
-  const isLoading = loginMutation.isPending || googleMutation.isPending;
+  const isLoading = loginMutation.isPending || googleMutation.isPending || googleLoading;
 
   return (
     <SafeScreenView withTabBar={false}>

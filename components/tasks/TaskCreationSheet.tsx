@@ -21,6 +21,7 @@ const DEFAULT_FORM: TaskFormValue = {
   date:          dayjs().add(1, 'hour').startOf('hour'),
   category:      'work',
   priority:      'medium',
+  recurrence:    null,
   garantEnabled: false,
   garantId:      undefined,
   location:      undefined,
@@ -34,32 +35,29 @@ export function TaskCreationSheet() {
   const sheetRef = useRef<BottomSheetModal>(null);
 
   const taskSheetOpen  = useUIStore((s) => s.taskSheetOpen);
-  const taskDraft       = useUIStore((s) => s.taskDraft);
-  const closeTaskSheet  = useUIStore((s) => s.closeTaskSheet);
-  const addTask         = useTasksStore((s) => s.addTask);
+  const taskDraft      = useUIStore((s) => s.taskDraft);
+  const closeTaskSheet = useUIStore((s) => s.closeTaskSheet);
+  const addTask        = useTasksStore((s) => s.addTask);
 
-  const [title, setTitle] = useState('');
-  const [form, setForm]   = useState<TaskFormValue>(DEFAULT_FORM);
-  // Stable — évite de repasser une nouvelle fonction à TaskFormBody à chaque
-  // rendu (ex: à chaque frappe dans le champ titre, qui re-render ce parent).
+  const titleRef  = useRef('');
+  const formRef   = useRef<TaskFormValue>(DEFAULT_FORM);
+  const [form, setForm] = useState<TaskFormValue>(DEFAULT_FORM);
+  formRef.current = form;
+
+  const [openKey, setOpenKey] = useState(0);
+
   const handleFormChange = useCallback(
     (patch: Partial<TaskFormValue>) => setForm((f) => ({ ...f, ...patch })),
     [],
   );
 
-  // Cet effet ne réagit qu'à l'OUVERTURE. La fermeture passe toujours par un
-  // appel direct à sheetRef.current?.dismiss() (icône X, Annuler, Créer,
-  // accès IA) — jamais par cet effet. Sinon, quand l'utilisateur ferme le
-  // sheet lui-même (swipe/backdrop), son statut interne repasse à INITIAL,
-  // et le simple fait que `taskSheetOpen` retombe à false ici déclencherait
-  // un dismiss() redondant sur un sheet déjà fermé — ce qui corrompt le
-  // statut interne de la lib vers DISMISSING et bloque tout rendu futur
-  // (cf. session de debug : handlePortalRender ignore le rendu si DISMISSING).
   useEffect(() => {
     if (!taskSheetOpen) return;
     if (taskDraft) {
-      setTitle(taskDraft.title ?? '');
-      setForm({
+      titleRef.current = taskDraft.title ?? '';
+      const draftForm: TaskFormValue = {
+        // Un brouillon issu de l'IA ne détecte jamais de lieu — inféré via la
+        // présence de location, faute de reminderMode sur le type DetectedTask.
         alertMode:     taskDraft.location ? 'location' : 'time',
         iconType:      taskDraft.iconType ?? 'checklist',
         date:          taskDraft.scheduledAt ? dayjs(taskDraft.scheduledAt) : dayjs().add(1, 'hour').startOf('hour'),
@@ -69,37 +67,50 @@ export function TaskCreationSheet() {
         garantId:      taskDraft.garantId,
         location:      taskDraft.location,
         action:        taskDraft.action,
-      });
+      };
+      setForm(draftForm);
+      formRef.current = draftForm;
+    } else {
+      titleRef.current = '';
     }
+    setOpenKey((k) => k + 1);
     sheetRef.current?.present();
   }, [taskSheetOpen, taskDraft]);
 
-  function handleCreate() {
-    if (!title.trim()) return;
-    addTask({
-      title: title.trim(),
-      category: form.category,
-      iconType: form.iconType,
-      priority: form.priority,
-      scheduledAt: form.date.toISOString(),
-      garantId: form.garantEnabled ? form.garantId : undefined,
-      location: form.alertMode === 'location' ? form.location : undefined,
-      action: form.iconType === 'call' ? form.action : undefined,
-    });
-    setTitle('');
+  function handleDismiss() {
+    titleRef.current = '';
     setForm(DEFAULT_FORM);
-    sheetRef.current?.dismiss();
+    formRef.current = DEFAULT_FORM;
+    closeTaskSheet();
   }
+
+  const handleCreate = useCallback(() => {
+    const trimmed = titleRef.current.trim();
+    if (!trimmed) return;
+    const f = formRef.current;
+    addTask({
+      title:        trimmed,
+      category:     f.category,
+      iconType:     f.iconType,
+      priority:     f.priority,
+      reminderMode: f.alertMode,
+      scheduledAt:  f.alertMode === 'time' ? f.date.toISOString() : undefined,
+      garantId:     f.garantEnabled ? f.garantId : undefined,
+      location:     f.alertMode === 'location' ? f.location : undefined,
+      action:       f.iconType === 'call' ? f.action : undefined,
+      recurrence:   f.alertMode === 'time' ? (f.recurrence ?? undefined) : undefined,
+    });
+    titleRef.current = '';
+    setForm(DEFAULT_FORM);
+    formRef.current = DEFAULT_FORM;
+    sheetRef.current?.dismiss();
+  }, [addTask]);
 
   function handleOpenAI() {
     sheetRef.current?.dismiss();
     router.push('/(app)/create' as any);
   }
 
-  // Pied fixe via le mécanisme dédié de la lib (footerComponent +
-  // BottomSheetFooter) plutôt qu'une View "flex:1" maison — celui-ci est pris
-  // en compte par le calcul interne de hauteur du sheet ET gère correctement
-  // le clavier (remonte au-dessus au lieu d'être masqué dessous).
   const renderFooter = useCallback((props: BottomSheetFooterProps) => (
     <BottomSheetFooter {...props}>
       <View
@@ -125,8 +136,7 @@ export function TaskCreationSheet() {
         </Pressable>
       </View>
     </BottomSheetFooter>
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [title, form, insets.bottom]);
+  ), [handleCreate, insets.bottom, t]);
 
   return (
     <BottomSheetModal
@@ -135,7 +145,7 @@ export function TaskCreationSheet() {
       enableDynamicSizing={false}
       keyboardBehavior="interactive"
       android_keyboardInputMode="adjustResize"
-      onDismiss={closeTaskSheet}
+      onDismiss={handleDismiss}
       footerComponent={renderFooter}
       backdropComponent={(props) => (
         <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} opacity={0.5} />
@@ -157,14 +167,14 @@ export function TaskCreationSheet() {
           </Pressable>
         </View>
 
-        {/* ── Titre + accès IA ────────────────────────────────────────────── */}
         <View
           className="flex-row items-center rounded-[14px] px-[16px] mb-[20px]"
           style={{ height: 52, backgroundColor: '#0D1520', borderWidth: 1.5, borderColor: '#1E3048' }}
         >
           <BottomSheetTextInput
-            value={title}
-            onChangeText={setTitle}
+            key={openKey}
+            defaultValue={titleRef.current}
+            onChangeText={(text) => { titleRef.current = text; }}
             placeholder={t('create.titlePlaceholder')}
             placeholderTextColor="#4A6480"
             style={{ flex: 1, fontFamily: 'Inter-Regular', fontSize: 15, color: '#F0F6FF' }}
@@ -180,7 +190,6 @@ export function TaskCreationSheet() {
 
         <TaskFormBody value={form} onChange={handleFormChange} />
 
-        {/* Espace tampon pour que le dernier champ ne soit jamais masqué par le pied fixe */}
         <View style={{ height: 90 }} />
       </BottomSheetScrollView>
     </BottomSheetModal>

@@ -1,33 +1,70 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import dayjs from 'dayjs';
 import type {
   StatsData,
   StatsPeriod,
   ActivityDay,
   RecentActivityEntry,
+  CategoryBreakdown,
+  StatsCategory,
 } from '@/types/stats.types';
-import {
-  MOCK_DAILY_HISTORY,
-  MOCK_CATEGORY_BREAKDOWN,
-  MOCK_WEEKLY_GOAL,
-} from '@/constants/mock';
+import { useTasksStore } from '@/stores/tasks.store';
+import type { Task } from '@/types/task.types';
+
+const DAY_LABELS = ['D', 'L', 'M', 'Me', 'J', 'V', 'S']; // index = Date.getDay()
+
+const CATEGORY_COLOR: Record<StatsCategory, string> = {
+  work:     '#FF6B1A',
+  personal: '#4D9EFF',
+  health:   '#00D68F',
+  finance:  '#FFB800',
+};
 
 const PERIOD_TO_DAYS: Record<StatsPeriod, number> = {
   '7j': 7,
   '30j': 30,
-  'tout': 30, // pas plus de mock disponible ; un vrai backend renverrait tout l'historique
+  'tout': 30,
 };
 
-// Nombre d'entrées affichées dans "Récent" — varie avec la période pour que le
-// toggle ait un effet visible même si les jours les plus récents restent
-// forcément les mêmes (toutes les fenêtres se terminent à aujourd'hui).
-const PERIOD_TO_RECENT_COUNT: Record<StatsPeriod, number> = {
-  '7j': 5,
-  '30j': 10,
-  'tout': 10,
-};
+interface DailyHistoryEntry {
+  date: string;
+  dayLabel: string;
+  tasksCount: number;
+  completionRate: number;
+}
 
-type DailyHistoryEntry = (typeof MOCK_DAILY_HISTORY)[number];
+/** Pour "tout", la fenêtre remonte jusqu'à la tâche la plus ancienne (bornée à 365j pour rester lisible). */
+function resolveWindowDays(period: StatsPeriod, tasks: Task[]): number {
+  if (period !== 'tout' || tasks.length === 0) return PERIOD_TO_DAYS[period];
+  const oldest = tasks.reduce(
+    (min, t) => Math.min(min, new Date(t.scheduledAt).getTime()),
+    Date.now(),
+  );
+  const days = dayjs().diff(dayjs(oldest), 'day') + 1;
+  return Math.min(Math.max(days, 7), 365);
+}
+
+function buildDailyHistory(tasks: Task[], windowDays: number): DailyHistoryEntry[] {
+  const today = dayjs().startOf('day');
+  const history: DailyHistoryEntry[] = [];
+
+  for (let i = windowDays - 1; i >= 0; i--) {
+    const day = today.subtract(i, 'day');
+    const dayTasks = tasks.filter((t) => dayjs(t.scheduledAt).isSame(day, 'day'));
+    const tasksCount = dayTasks.length;
+    const completedCount = dayTasks.filter((t) => t.status === 'completed').length;
+    const completionRate = tasksCount > 0 ? Math.round((completedCount / tasksCount) * 100) : 0;
+
+    history.push({
+      date: day.toISOString(),
+      dayLabel: DAY_LABELS[day.day()],
+      tasksCount,
+      completionRate,
+    });
+  }
+
+  return history;
+}
 
 function formatRecentDateLabel(iso: string): string {
   const d = dayjs(iso);
@@ -41,10 +78,6 @@ function formatRecentDateLabel(iso: string): string {
 /**
  * Regroupe une liste de jours (chronologique, du plus ancien au plus récent)
  * en buckets de 7 jours, alignés depuis la fin (aujourd'hui) vers le début.
- * Le bucket le plus récent est donc toujours une semaine complète se terminant
- * aujourd'hui ; le plus ancien peut être partiel si le total n'est pas un
- * multiple de 7 (normal avec les 30 jours de mock — disparaît avec un vrai
- * historique backend illimité).
  */
 function aggregateIntoWeeks(days: DailyHistoryEntry[]): ActivityDay[] {
   const buckets: ActivityDay[] = [];
@@ -59,7 +92,7 @@ function aggregateIntoWeeks(days: DailyHistoryEntry[]): ActivityDay[] {
     const totalTasks = chunk.reduce((s, d) => s + d.tasksCount, 0);
 
     buckets.unshift({
-      date: chunk[chunk.length - 1].date, // dernier jour du bucket, gardé pour référence
+      date: chunk[chunk.length - 1].date,
       dayLabel: '',
       completionRate: avgRate,
       tasksCount: totalTasks,
@@ -74,50 +107,66 @@ function aggregateIntoWeeks(days: DailyHistoryEntry[]): ActivityDay[] {
   return buckets;
 }
 
-/**
- * Construit le StatsData à partir de la fenêtre de jours sélectionnée.
- * TODO: remplacer ce calcul local par la réponse de GET /stats?period={period}
- * une fois l'endpoint backend disponible — la forme de StatsData ne devrait pas changer,
- * donc aucun composant n'aura besoin d'être modifié.
- */
-function buildStatsData(period: StatsPeriod): StatsData {
-  const windowSize = PERIOD_TO_DAYS[period];
-  const slice = MOCK_DAILY_HISTORY.slice(-windowSize);
+/** Série de jours consécutifs (depuis aujourd'hui) avec au moins une tâche et un taux >= 70%. */
+function computeStreak(history: DailyHistoryEntry[]): number {
+  let streak = 0;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const day = history[i];
+    if (day.tasksCount === 0 || day.completionRate < 70) break;
+    streak++;
+  }
+  return streak;
+}
 
-  const tasksCompleted = slice.reduce((sum, d) => sum + d.tasksCount, 0);
-  const averageScore = Math.round(
-    slice.reduce((sum, d) => sum + d.completionRate, 0) / slice.length
-  );
+function buildBreakdown(tasks: Task[]): CategoryBreakdown[] {
+  const categories: StatsCategory[] = ['work', 'personal', 'health'];
+  const total = tasks.length;
 
-  // Streak: nombre de jours consécutifs (en partant d'aujourd'hui) avec completionRate >= 70
-  // Indépendant de la période choisie — un streak est un état global, pas une vue filtrée.
-  let currentStreak = 0;
-  for (let i = MOCK_DAILY_HISTORY.length - 1; i >= 0; i--) {
-    if (MOCK_DAILY_HISTORY[i].completionRate >= 70) {
-      currentStreak++;
-    } else {
-      break;
-    }
+  if (total === 0) {
+    return categories.map((category) => ({ category, label: category, percentage: 0, color: CATEGORY_COLOR[category] }));
   }
 
-  // Focus moyen mocké, dérivé du score moyen pour rester cohérent visuellement
-  const averageFocusHours = Math.round((2.5 + (averageScore / 100) * 2.5) * 10) / 10;
+  return categories.map((category) => {
+    const count = tasks.filter((t) => t.category === category).length;
+    return {
+      category,
+      label: category,
+      percentage: Math.round((count / total) * 100),
+      color: CATEGORY_COLOR[category],
+    };
+  });
+}
 
-  // 7j → granularité jour (comportement historique). 30j/tout → agrégation
-  // hebdomadaire, sinon on afficherait 30 micro-barres illisibles dans la card.
+function buildStatsData(period: StatsPeriod, tasks: Task[]): StatsData {
+  const windowDays = resolveWindowDays(period, tasks);
+  const history = buildDailyHistory(tasks, windowDays);
+
+  const daysWithTasks = history.filter((d) => d.tasksCount > 0);
+  const averageScore = daysWithTasks.length > 0
+    ? Math.round(daysWithTasks.reduce((sum, d) => sum + d.completionRate, 0) / daysWithTasks.length)
+    : 0;
+
+  const windowStart = dayjs().subtract(windowDays - 1, 'day').startOf('day');
+  const tasksCompleted = tasks.filter(
+    (t) => t.status === 'completed' && dayjs(t.scheduledAt).isAfter(windowStart),
+  ).length;
+
+  const currentStreak = computeStreak(history);
+
   const activity: ActivityDay[] = period === '7j'
-    ? slice.map((d) => ({
+    ? history.map((d) => ({
         date: d.date,
         dayLabel: d.dayLabel,
         completionRate: d.completionRate,
         tasksCount: d.tasksCount,
         granularity: 'day',
       }))
-    : aggregateIntoWeeks(slice);
+    : aggregateIntoWeeks(history);
 
-  const recentCount = PERIOD_TO_RECENT_COUNT[period];
-  const recent: RecentActivityEntry[] = [...slice]
+  const recentCount = period === '7j' ? 5 : 10;
+  const recent: RecentActivityEntry[] = [...history]
     .reverse()
+    .filter((d) => d.tasksCount > 0)
     .slice(0, recentCount)
     .map((d) => ({
       date: d.date,
@@ -126,16 +175,16 @@ function buildStatsData(period: StatsPeriod): StatsData {
       completionRate: d.completionRate,
     }));
 
+  const tasksForBreakdown = tasks.filter((t) => dayjs(t.scheduledAt).isAfter(windowStart));
+
   return {
     overview: {
       averageScore,
       tasksCompleted,
       currentStreak,
-      averageFocusHours,
     },
-    weeklyGoal: MOCK_WEEKLY_GOAL,
     activity,
-    breakdown: MOCK_CATEGORY_BREAKDOWN,
+    breakdown: buildBreakdown(tasksForBreakdown),
     recent,
   };
 }
@@ -145,14 +194,9 @@ interface UseStatsDataOptions {
 }
 
 export function useStatsData({ period }: UseStatsDataOptions) {
-  return useQuery({
-    queryKey: ['stats', 'overview', period],
-    queryFn: async (): Promise<StatsData> => {
-      // TODO: brancher l'appel API réel ici, ex:
-      // const res = await apiClient.get<ApiResponse<StatsData>>(`/stats?period=${period}`);
-      // return res.data;
-      return buildStatsData(period);
-    },
-    staleTime: 2 * 60 * 1000, // cohérent avec queryClient.ts (staleTime=2min)
-  });
+  const tasks = useTasksStore((s) => s.tasks);
+
+  const data = useMemo(() => buildStatsData(period, tasks), [period, tasks]);
+
+  return { data, isLoading: false, isError: false };
 }

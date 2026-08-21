@@ -27,11 +27,6 @@ const STATUS_BADGE: Record<Task['status'], { variant: 'accent' | 'success' | 'da
   failed:      { variant: 'danger',  key: 'failed' },
 };
 
-// ─── HistoryEntry ─────────────────────────────────────────────────────────────
-// Reconstitué à partir des champs réels de la tâche (createdAt/updatedAt/status)
-// — il n'existe pas encore de vrai journal d'événements côté backend.
-// TODO [API]: remplacer par un historique persisté une fois le backend prêt.
-
 function HistoryEntry({
   label, time, color, isLast,
 }: { label: string; time: string; color: string; isLast?: boolean }) {
@@ -76,9 +71,23 @@ export default function TaskDetailScreen() {
   const statusBadge = STATUS_BADGE[task.status];
   const isVideoMeeting = task.iconType === 'event' && !!task.action;
 
-  // Le Garant est considéré "notifié" si la tâche est en cours/reportée et que
-  // le délai d'alerte configuré est déjà dépassé — proxy local, pas un vrai log.
+  // Tâche à heure : date + heure programmées. Tâche à lieu : le lieu lui-même.
+  const scheduleLabel = task.reminderMode === 'time' && task.scheduledAt
+    ? `${dateUtils.formatDisplay(task.scheduledAt)} · ${dateUtils.formatTime(task.scheduledAt)}`
+    : task.location
+      ? `📍 ${task.location.label}`
+      : '';
+
+  // Ce proxy local (comparer scheduledAt à maintenant) ne fonctionne QUE pour
+  // les tâches à heure — une tâche à lieu n'a pas de scheduledAt, et on n'a
+  // aujourd'hui aucun signal côté app pour savoir si l'alerte Garant
+  // immédiate (déclenchée depuis lib/geofencing.ts) est déjà partie. Le
+  // court-circuit sur reminderMode rend donc cette entrée d'historique
+  // toujours masquée pour les tâches à lieu, plutôt que d'afficher une
+  // information fausse.
   const garantNotified = !!garant
+    && task.reminderMode === 'time'
+    && !!task.scheduledAt
     && (task.status === 'in_progress' || task.status === 'snoozed')
     && Date.now() - new Date(task.scheduledAt).getTime() > garant.alertDelayMinutes * 60_000;
 
@@ -103,7 +112,6 @@ export default function TaskDetailScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 48 }}
       >
-        {/* ── Carte tâche ──────────────────────────────────────────────────── */}
         <View
           className="flex-row items-start gap-[14px] bg-card rounded-2xl px-[16px] py-[16px] mb-[24px] border-l-[3px]"
           style={[{ borderLeftColor: iconColor }, Shadows.card]}
@@ -111,13 +119,12 @@ export default function TaskDetailScreen() {
           <IconBadge icon={Icon} color={iconColor} size={44} iconSize={20} radius={14} />
           <View className="flex-1">
             <Text className="font-inter-semibold text-body-l text-text-primary">{task.title}</Text>
-            <Text className="font-inter-regular text-body-s text-text-muted mt-[4px]">
-              {dateUtils.formatDisplay(task.scheduledAt)} · {dateUtils.formatTime(task.scheduledAt)}
+            <Text className="font-inter-regular text-body-s text-text-muted mt-[4px]" numberOfLines={1}>
+              {scheduleLabel}
             </Text>
           </View>
         </View>
 
-        {/* ── Action directe ───────────────────────────────────────────────── */}
         {task.action && (
           <View className="mb-[24px]">
             <Text className="font-inter-semibold text-label text-accent uppercase tracking-widest mb-[10px] px-[2px]">
@@ -135,7 +142,6 @@ export default function TaskDetailScreen() {
           </View>
         )}
 
-        {/* ── Garant ───────────────────────────────────────────────────────── */}
         {garant && (
           <View className="mb-[24px]">
             <Text className="font-inter-semibold text-label text-text-muted uppercase tracking-widest mb-[10px] px-[2px]">
@@ -157,14 +163,17 @@ export default function TaskDetailScreen() {
                 </Text>
               </View>
               <Badge
-                label={t('detail.alertAfter', { minutes: garant.alertDelayMinutes })}
+                label={
+                  task.reminderMode === 'time'
+                    ? t('detail.alertAfter', { minutes: garant.alertDelayMinutes })
+                    : t('detail.alertImmediate')
+                }
                 variant="danger"
               />
             </View>
           </View>
         )}
 
-        {/* ── Description ──────────────────────────────────────────────────── */}
         {task.description && (
           <View className="mb-[24px]">
             <Text className="font-inter-semibold text-label text-text-muted uppercase tracking-widest mb-[10px] px-[2px]">
@@ -176,7 +185,6 @@ export default function TaskDetailScreen() {
           </View>
         )}
 
-        {/* ── Historique ───────────────────────────────────────────────────── */}
         <View className="mb-[32px]">
           <Text className="font-inter-semibold text-label text-text-muted uppercase tracking-widest mb-[14px] px-[2px]">
             {t('detail.history')}

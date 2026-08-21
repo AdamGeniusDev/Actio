@@ -288,7 +288,7 @@ export default function CreateAIScreen() {
         </View>
 
         {/* ── Suggestions ──────────────────────────────────────────────────── */}
-        <Text className="font-inter-semibold text-label text-text-muted uppercase tracking-widest mb-[10px] px-[2px]">
+        {/* <Text className="font-inter-semibold text-label text-text-muted uppercase tracking-widest mb-[10px] px-[2px]">
           {t('ai.suggestionsLabel')}
         </Text>
         <View className="gap-[8px] mb-[28px]">
@@ -305,7 +305,7 @@ export default function CreateAIScreen() {
               </Text>
             </Pressable>
           ))}
-        </View>
+        </View> */}
 
         {/* ── Résultat détecté ─────────────────────────────────────────────── */}
         {detected && (

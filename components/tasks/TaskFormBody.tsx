@@ -1,19 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, Pressable } from 'react-native';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, Pressable, Platform, Modal } from 'react-native';
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { useTranslation } from 'react-i18next';
 import dayjs, { type Dayjs } from 'dayjs';
-import * as Location from 'expo-location';
-import * as Contacts from 'expo-contacts';
+import { Contact } from 'expo-contacts';
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { ChevronLeft, ChevronRight, Clock, MapPin, Crown, Lock, Users, Phone } from 'lucide-react-native';
 
 import { Toggle } from '@/components/ui/Toggle';
+import { LocationReminderPicker } from '@/components/LocationReminderPicker';
 import { useGarantsStore } from '@/stores/garants.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { ICON_TYPE_ICON, ICON_TYPE_COLOR } from '@/utils/taskAction.utils';
-import type { TaskIconType, TaskCategory, TaskPriority, TaskLocation, TaskAction } from '@/types/task.types';
+import type { TaskIconType, TaskCategory, TaskPriority, TaskLocation, TaskAction, TaskRecurrence, TaskReminderMode } from '@/types/task.types';
 
-const DEFAULT_RADIUS_METERS = 150;
 const QUICK_DURATIONS_MIN = [15, 30, 60, 120] as const;
 
 const ICON_TYPES: TaskIconType[] = ['call', 'message', 'document', 'payment', 'event', 'checklist', 'goal'];
@@ -23,10 +23,6 @@ const PRIORITIES: TaskPriority[] = ['low', 'medium', 'high', 'critical'];
 const PRIORITY_COLOR: Record<TaskPriority, string> = {
   low: '#8BA3BE', medium: '#4D9EFF', high: '#FFB800', critical: '#FF3B5C',
 };
-
-// ─── RepeatButton — tap = un pas, appui long = avance en continu ───────────
-// Pattern boutons de volume : un tap simple avance d'un pas ; un appui
-// maintenu déclenche un rythme régulier jusqu'au relâchement.
 
 const HOLD_REPEAT_DELAY_MS = 350;
 const HOLD_REPEAT_INTERVAL_MS = 110;
@@ -74,9 +70,10 @@ function RepeatButton({
 }
 
 function StepperField({
-  label, value, onPrev, onNext, disablePrev,
+  label, value, onPrev, onNext, disablePrev, onPressValue,
 }: {
   label: string; value: string; onPrev: () => void; onNext: () => void; disablePrev?: boolean;
+  onPressValue?: () => void;
 }) {
   return (
     <View className="flex-1">
@@ -90,7 +87,13 @@ function StepperField({
         <RepeatButton onStep={onPrev} disabled={disablePrev}>
           <ChevronLeft size={18} color="#8BA3BE" strokeWidth={2} />
         </RepeatButton>
-        <Text className="font-inter-semibold text-body-m text-text-primary">{value}</Text>
+        {onPressValue ? (
+          <Pressable onPress={onPressValue} hitSlop={8}>
+            <Text className="font-inter-semibold text-body-m text-text-primary">{value}</Text>
+          </Pressable>
+        ) : (
+          <Text className="font-inter-semibold text-body-m text-text-primary">{value}</Text>
+        )}
         <RepeatButton onStep={onNext}>
           <ChevronRight size={18} color="#8BA3BE" strokeWidth={2} />
         </RepeatButton>
@@ -99,7 +102,7 @@ function StepperField({
   );
 }
 
-export type AlertMode = 'time' | 'location';
+export type AlertMode = TaskReminderMode;
 
 export interface TaskFormValue {
   alertMode:     AlertMode;
@@ -107,6 +110,7 @@ export interface TaskFormValue {
   date:          Dayjs;
   category:      TaskCategory;
   priority:      TaskPriority;
+  recurrence:    TaskRecurrence | null;
   garantEnabled: boolean;
   garantId:      string | undefined;
   location:      TaskLocation | undefined;
@@ -118,18 +122,14 @@ interface Props {
   onChange: (patch: Partial<TaskFormValue>) => void;
 }
 
-export function TaskFormBody({ value, onChange }: Props) {
+export const TaskFormBody = memo(function TaskFormBody({ value, onChange }: Props) {
   const { t }    = useTranslation('task');
   const { t: tF } = useTranslation('filters');
-  const allGarants = useGarantsStore((s) => s.garants);
-  const garants    = useMemo(() => allGarants.filter((g) => g.isActive), [allGarants]);
+  const garants = useGarantsStore((s) => s.garants);
   const isPro     = useAuthStore((s) => s.user?.isPro ?? false);
-  const [locating, setLocating] = useState(false);
+  const [locationPickerOpen, setLocationPickerOpen] = useState(false);
 
   function handleSelectMode(mode: AlertMode) {
-    // On laisse sélectionner "Lieu" même sans Pro — sinon l'utilisateur ne
-    // voit jamais l'explication (ci-dessous) de pourquoi c'est verrouillé.
-    // Seule la fonctionnalité réelle (position actuelle) reste bloquée.
     onChange({ alertMode: mode });
   }
 
@@ -139,46 +139,18 @@ export function TaskFormBody({ value, onChange }: Props) {
     });
   }
 
-  // presentContactPickerAsync ouvre le sélecteur natif sans demander la
-  // permission Contacts — seul le contact choisi est renvoyé, pas la liste
-  // entière, donc plus respectueux de la vie privée que requestPermissions.
   async function handlePickContact() {
     try {
-      const contact = await Contacts.presentContactPickerAsync();
-      const phone = contact?.phoneNumbers?.[0]?.number;
+      const contact = await Contact.presentPicker();
+      if (!contact) return;
+      const phones = await contact.getPhones();
+      const phone = phones[0]?.number;
       if (!phone) return;
+      const fullName = await contact.getFullName();
       onChange({
-        action: { type: 'call', payload: phone, label: t('create.callLabelWithName', { name: contact.name ?? '' }) },
+        action: { type: 'call', payload: phone, label: t('create.callLabelWithName', { name: fullName ?? '' }) },
       });
     } catch {}
-  }
-
-  // TODO [API]: le déclenchement réel (geofencing en arrière-plan quand
-  // l'utilisateur entre/sort de la zone) est une brique backend/native à part —
-  // ici on attache seulement la position au moment de la création.
-  async function handleUseCurrentLocation() {
-    setLocating(true);
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') return;
-      const pos = await Location.getCurrentPositionAsync({});
-      const places = await Location.reverseGeocodeAsync({
-        latitude: pos.coords.latitude,
-        longitude: pos.coords.longitude,
-      });
-      const place = places[0];
-      const label = place ? [place.street, place.city].filter(Boolean).join(', ') : t('create.locationUnknown');
-      onChange({
-        location: {
-          label,
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          radiusMeters: DEFAULT_RADIUS_METERS,
-        },
-      });
-    } finally {
-      setLocating(false);
-    }
   }
 
   const isToday = useMemo(() => value.date.isSame(dayjs(), 'day'), [value.date]);
@@ -188,21 +160,41 @@ export function TaskFormBody({ value, onChange }: Props) {
   );
   const timeLabel = useMemo(() => value.date.format('HH:mm'), [value.date]);
 
-  // On ne peut pas reculer avant aujourd'hui — planifier une tâche dans le
-  // passé n'a pas de sens (elle ne sonnerait jamais).
   function handleDatePrev() {
     if (isToday) return;
     onChange({ date: value.date.subtract(1, 'day') });
   }
 
-  // Même logique pour l'heure quand la date est aujourd'hui : impossible de
-  // choisir une heure déjà passée. Le seuil est recalculé à chaque appel
-  // puisque "maintenant" avance en continu.
   const isTimeAtFloor = isToday && value.date.subtract(15, 'minute').isBefore(dayjs());
   function handleTimePrev() {
     const candidate = value.date.subtract(15, 'minute');
     if (candidate.isBefore(dayjs())) return;
     onChange({ date: candidate });
+  }
+
+  const [iosPickerMode, setIosPickerMode] = useState<'date' | 'time' | null>(null);
+
+  function applyPicked(picked: Date, mode: 'date' | 'time') {
+    const next = mode === 'date'
+      ? value.date.year(picked.getFullYear()).month(picked.getMonth()).date(picked.getDate())
+      : value.date.hour(picked.getHours()).minute(picked.getMinutes()).second(0);
+    onChange({ date: next.isBefore(dayjs()) ? dayjs() : next });
+  }
+
+  function openPicker(mode: 'date' | 'time') {
+    if (Platform.OS === 'android') {
+      DateTimePickerAndroid.open({
+        value: value.date.toDate(),
+        mode,
+        is24Hour: true,
+        minimumDate: mode === 'date' ? new Date() : undefined,
+        onChange: (event, picked) => {
+          if (event.type === 'set' && picked) applyPicked(picked, mode);
+        },
+      });
+    } else {
+      setIosPickerMode(mode);
+    }
   }
 
   return (
@@ -239,7 +231,7 @@ export function TaskFormBody({ value, onChange }: Props) {
         })}
       </View>
 
-      {/* ── Configuration de l'appel — uniquement si Type d'action = Appel ── */}
+      {/* ── Configuration de l'appel ─────────────────────────────────────── */}
       {value.iconType === 'call' && (
         <View className="mb-[20px]">
           <Text className="font-inter-semibold text-label text-text-muted uppercase tracking-widest mb-[10px] px-[2px]">
@@ -272,7 +264,7 @@ export function TaskFormBody({ value, onChange }: Props) {
         </View>
       )}
 
-      {/* ── Mode d'alerte — heure précise OU lieu, mutuellement exclusifs ── */}
+      {/* ── Mode d'alerte ────────────────────────────────────────────────── */}
       <Text className="font-inter-semibold text-label text-text-muted uppercase tracking-widest mb-[10px] px-[2px]">
         {t('create.alertMode')}
       </Text>
@@ -318,7 +310,6 @@ export function TaskFormBody({ value, onChange }: Props) {
 
       {value.alertMode === 'time' ? (
         <View className="mb-[20px]">
-          {/* ── Raccourcis ─────────────────────────────────────────────────── */}
           <View className="flex-row gap-[8px] mb-[12px]">
             {QUICK_DURATIONS_MIN.map((min) => (
               <Pressable
@@ -334,7 +325,6 @@ export function TaskFormBody({ value, onChange }: Props) {
             ))}
           </View>
 
-          {/* ── Date / Heure précises ────────────────────────────────────── */}
           <View className="flex-row gap-[12px]">
             <StepperField
               label={t('create.date')}
@@ -342,6 +332,7 @@ export function TaskFormBody({ value, onChange }: Props) {
               onPrev={handleDatePrev}
               onNext={() => onChange({ date: value.date.add(1, 'day') })}
               disablePrev={isToday}
+              onPressValue={() => openPicker('date')}
             />
             <StepperField
               label={t('create.time')}
@@ -349,27 +340,46 @@ export function TaskFormBody({ value, onChange }: Props) {
               onPrev={handleTimePrev}
               onNext={() => onChange({ date: value.date.add(15, 'minute') })}
               disablePrev={isTimeAtFloor}
+              onPressValue={() => openPicker('time')}
             />
           </View>
+
+          {Platform.OS === 'ios' && iosPickerMode && (
+            <DateTimePicker
+              value={value.date.toDate()}
+              mode={iosPickerMode}
+              display="spinner"
+              minimumDate={iosPickerMode === 'date' ? new Date() : undefined}
+              onChange={(event, picked) => {
+                if (event.type === 'set' && picked) applyPicked(picked, iosPickerMode);
+                setIosPickerMode(null);
+              }}
+            />
+          )}
         </View>
       ) : isPro ? (
         <View className="mb-[20px]">
           <Pressable
-            onPress={handleUseCurrentLocation}
-            disabled={locating}
+            onPress={() => setLocationPickerOpen(true)}
             className="flex-row items-center gap-[10px] rounded-[14px] px-[16px] border"
             style={{ height: 52, backgroundColor: '#0D1520', borderWidth: 1.5, borderColor: '#1E3048' }}
           >
             <MapPin size={16} color="#4D9EFF" strokeWidth={1.8} />
             <Text className="flex-1 font-inter-medium text-body-s text-text-secondary" numberOfLines={1}>
-              {locating
-                ? t('create.locating')
-                : value.location?.label || t('create.useCurrentLocation')}
+              {value.location?.label || t('create.chooseLocation')}
             </Text>
           </Pressable>
-          <Text className="font-inter-regular text-body-s text-text-muted mt-[8px] px-[2px]">
-            {t('create.locationSubtitle')}
-          </Text>
+          {value.location ? (
+            <Text className="font-inter-regular text-body-s text-text-muted mt-[8px] px-[2px]">
+              {value.location.radiusMeters < 1000 ? `${value.location.radiusMeters}m` : `${value.location.radiusMeters / 1000}km`}
+              {' · '}
+              {value.location.triggerOn === 'arrive' ? t('create.onArrive') : t('create.onLeave')}
+            </Text>
+          ) : (
+            <Text className="font-inter-regular text-body-s text-text-muted mt-[8px] px-[2px]">
+              {t('create.locationSubtitle')}
+            </Text>
+          )}
         </View>
       ) : (
         <View
@@ -434,6 +444,40 @@ export function TaskFormBody({ value, onChange }: Props) {
         })}
       </View>
 
+      {/* ── Répétition — uniquement pour les tâches à heure ─────────────── */}
+      {value.alertMode === 'time' && (
+        <>
+          <Text className="font-inter-semibold text-label text-text-muted uppercase tracking-widest mb-[10px] px-[2px]">
+            {t('create.recurrence')}
+          </Text>
+          <View className="flex-row flex-wrap gap-[8px] mb-[24px]">
+            {([null, 'daily', 'weekdays', 'weekly', 'monthly'] as (TaskRecurrence | null)[]).map((r) => {
+              const active = value.recurrence === r;
+              const labelKey = r === null ? 'recurrenceNone'
+                : r === 'daily'    ? 'recurrenceDaily'
+                : r === 'weekdays' ? 'recurrenceWeekdays'
+                : r === 'weekly'   ? 'recurrenceWeekly'
+                : 'recurrenceMonthly';
+              return (
+                <Pressable
+                  key={labelKey}
+                  onPress={() => onChange({ recurrence: r })}
+                  className="px-[14px] py-[9px] rounded-full border"
+                  style={{
+                    backgroundColor: active ? 'rgba(255,107,26,0.12)' : 'transparent',
+                    borderColor:     active ? '#FF6B1A' : '#2A4560',
+                  }}
+                >
+                  <Text className="font-inter-semibold text-body-s" style={{ color: active ? '#FF6B1A' : '#8BA3BE' }}>
+                    {t(`create.${labelKey}`)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </>
+      )}
+
       {/* ── Garant ───────────────────────────────────────────────────────── */}
       <View
         className="rounded-2xl px-[16px] py-[14px] mb-[24px] border border-subtle"
@@ -478,6 +522,21 @@ export function TaskFormBody({ value, onChange }: Props) {
           </View>
         )}
       </View>
+
+      <Modal
+        visible={locationPickerOpen}
+        animationType="slide"
+        onRequestClose={() => setLocationPickerOpen(false)}
+      >
+        <LocationReminderPicker
+          initial={value.location}
+          onConfirm={(location) => {
+            onChange({ location });
+            setLocationPickerOpen(false);
+          }}
+          onCancel={() => setLocationPickerOpen(false)}
+        />
+      </Modal>
     </>
   );
-}
+});

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { mmkvStorage } from '@/lib/mmkvStorage';
 
 // ─── Sons d'alarme bundlés ────────────────────────────────────────────────────
 // 3 sons fournis avec l'app — voir assets/sounds/ pour les fichiers attendus.
@@ -70,15 +70,7 @@ export const useNotificationSettingsStore = create<NotificationSettingsState>()(
     }),
     {
       name:    'actio-notification-settings',
-      // ── Couche storage ──────────────────────────────────────────────────
-      //
-      // ▶ MMKV — activer en prod (rebuild natif requis)
-      //
-      // import { mmkvStorage } from '@/lib/mmkvStorage';
-      // storage: createJSONStorage(() => mmkvStorage),
-      //
-      // ▶ AsyncStorage — actif pour l'instant (Expo Go / dev sans rebuild)
-      storage: createJSONStorage(() => AsyncStorage),
+      storage: createJSONStorage(() => mmkvStorage),
       version: 1,
       // v0 → v1 : customSounds est passé de string[] (URI seule) à
       // CustomSound[] (URI + nom réel du fichier) — on convertit les anciennes

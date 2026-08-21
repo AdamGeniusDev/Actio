@@ -20,6 +20,10 @@ export const apiClient = axios.create({
   baseURL: CONFIG.api.baseUrl,
   timeout: CONFIG.api.timeout,
   headers: { 'content-type': 'application/json' },
+  // Empêche le module réseau natif (OkHttp sur Android) de stocker/renvoyer
+  // les Set-Cookie reçus — l'app n'utilise que le Bearer token, jamais de
+  // cookie (cf. interceptor ci-dessous pour le détail du problème).
+  withCredentials: false,
 });
 
 // Relit le store à chaque requête plutôt qu'un état caché par un composant.
@@ -28,6 +32,12 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   if (token) {
     config.headers.set('Authorization', `Bearer ${token}`);
   }
+  // Android/OkHttp garde un cookie-jar par défaut et renvoie automatiquement
+  // tout Set-Cookie reçu (ex: après un sign-up email) — contrairement à
+  // l'hypothèse "RN n'a pas de cookie jar". On n'utilise que le Bearer token,
+  // jamais les cookies ; un Cookie sans Origin (cas natif normal) déclenche
+  // la protection CSRF de better-auth (403 MISSING_OR_NULL_ORIGIN).
+  config.headers.delete('Cookie');
   return config;
 });
 

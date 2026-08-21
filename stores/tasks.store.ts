@@ -1,15 +1,31 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import dayjs from 'dayjs';
+import { mmkvStorage } from '@/lib/mmkvStorage';
 
-import { MOCK_TASKS } from '@/constants/mock';
 import { scheduleTaskAlarm, cancelAlarm } from '@/lib/notifications';
 import { notificationsApi } from '@/lib/api/notificationsApi';
 import { resolveChannelAndContact, buildAlertMessage } from '@/lib/garantNotifications';
+import { syncLocationReminders } from '@/lib/geofencing';
 import { useGarantsStore } from '@/stores/garants.store';
 import { useAuthStore } from '@/stores/auth.store';
 import { useUIStore } from '@/stores/ui.store';
-import type { Task, CreateTaskDTO, UpdateTaskDTO } from '@/types/task.types';
+import { useAlarmStore } from '@/stores/alarm.store';
+import type { Task, CreateTaskDTO, UpdateTaskDTO, TaskRecurrence } from '@/types/task.types';
+
+function getNextOccurrence(scheduledAt: string, recurrence: TaskRecurrence): string {
+  const d = dayjs(scheduledAt);
+  switch (recurrence) {
+    case 'daily':    return d.add(1, 'day').toISOString();
+    case 'weekly':   return d.add(1, 'week').toISOString();
+    case 'monthly':  return d.add(1, 'month').toISOString();
+    case 'weekdays': {
+      let next = d.add(1, 'day');
+      while (next.day() === 0 || next.day() === 6) next = next.add(1, 'day');
+      return next.toISOString();
+    }
+  }
+}
 
 interface TasksState {
   tasks:        Task[];
@@ -20,12 +36,28 @@ interface TasksState {
   snoozeTask:   (id: string, newScheduledAt: string) => void;
 }
 
-// Notification OS programmée par tâche, en mémoire (pas critique tant que
-// scheduleTaskAlarm reste un stub hors build development).
-const scheduledAlarmIds = new Map<string, string>();
+// IDs notifee (système OS) et timeouts JS (foreground) par tâche, en mémoire.
+const scheduledAlarmIds  = new Map<string, string>();
+const scheduledTimeouts  = new Map<string, ReturnType<typeof setTimeout>>();
+
+function scheduleJsTimeout(task: Task) {
+  const existing = scheduledTimeouts.get(task.id);
+  if (existing) { clearTimeout(existing); scheduledTimeouts.delete(task.id); }
+
+  if (!task.scheduledAt) return; // tâche à lieu : pas d'heure à programmer
+
+  const msUntilAlarm = new Date(task.scheduledAt).getTime() - Date.now();
+  if (msUntilAlarm <= 0) return;
+
+  const id = setTimeout(() => {
+    scheduledTimeouts.delete(task.id);
+    useAlarmStore.getState().ring(task.id);
+  }, msUntilAlarm);
+  scheduledTimeouts.set(task.id, id);
+}
 
 // Une tâche par lieu n'a pas d'heure fixe : son déclenchement passe par le
-// geofencing (TODO [API]), pas par une notification programmée.
+// geofencing (lib/geofencing.ts), pas par une alarme programmée.
 function syncAlarmForTask(task: Task) {
   const previousId = scheduledAlarmIds.get(task.id);
   if (previousId) {
@@ -33,13 +65,17 @@ function syncAlarmForTask(task: Task) {
     scheduledAlarmIds.delete(task.id);
   }
 
-  if (task.location || task.status === 'completed') return;
+  if (task.reminderMode === 'location' || task.status === 'completed' || !task.scheduledAt) {
+    const t = scheduledTimeouts.get(task.id);
+    if (t) { clearTimeout(t); scheduledTimeouts.delete(task.id); }
+    return;
+  }
 
   scheduleTaskAlarm(task.id, task.title, new Date(task.scheduledAt))
-    .then((notifId) => {
-      if (notifId) scheduledAlarmIds.set(task.id, notifId);
-    })
+    .then((notifId) => { if (notifId) scheduledAlarmIds.set(task.id, notifId); })
     .catch(() => {});
+
+  scheduleJsTimeout(task);
 }
 
 function clearAlarmForTask(taskId: string) {
@@ -48,6 +84,31 @@ function clearAlarmForTask(taskId: string) {
     cancelAlarm(previousId).catch(() => {});
     scheduledAlarmIds.delete(taskId);
   }
+  const t = scheduledTimeouts.get(taskId);
+  if (t) { clearTimeout(t); scheduledTimeouts.delete(taskId); }
+}
+
+// Recalcule et réenregistre la liste COMPLÈTE des zones surveillées auprès
+// de l'OS — à appeler après chaque changement du store. Best-effort : une
+// permission refusée affiche un toast plutôt que de faire planter l'app.
+function syncGeofences() {
+  const tasks = useTasksStore.getState().tasks;
+  syncLocationReminders(tasks).catch((err: Error) => {
+    if (!err.message.startsWith('location_permission_denied')) {
+      console.warn('[geofencing] échec de synchro', err);
+      return;
+    }
+    const reason = err.message.split(':')[1];
+    const messages: Record<string, string> = {
+      foreground: "Active la localisation pour utiliser les rappels de lieu",
+      background: "Autorise « Toujours » dans les réglages pour que les rappels de lieu fonctionnent app fermée",
+      notifications: "Active les notifications pour recevoir tes rappels",
+    };
+    useUIStore.getState().addToast({
+      message: messages[reason] ?? "Impossible d'activer les rappels de lieu",
+      type: 'error',
+    });
+  });
 }
 
 // Best-effort, asynchrone, après l'écriture locale — une panne réseau ne
@@ -56,7 +117,19 @@ function clearAlarmForTask(taskId: string) {
 async function syncGarantNotification(task: Task) {
   const setNotificationId = useTasksStore.getState()._setNotificationId;
 
-  if (!task.garantId || task.status === 'completed') {
+  // Une tâche à lieu n'a pas d'heure fixe : impossible de programmer une
+  // alerte Garant à l'avance côté backend. Si un garant est défini, l'alerte
+  // est envoyée immédiatement au moment du franchissement de zone — voir
+  // notifyGarantIfNeeded() dans lib/geofencing.ts.
+  if (task.reminderMode === 'location') {
+    if (task.notificationId) {
+      await notificationsApi.cancel(task.notificationId).catch(() => {});
+      setNotificationId(task.id, undefined);
+    }
+    return;
+  }
+
+  if (!task.garantId || task.status === 'completed' || !task.scheduledAt) {
     if (task.notificationId) {
       await notificationsApi.cancel(task.notificationId).catch(() => {});
       setNotificationId(task.id, undefined);
@@ -68,7 +141,6 @@ async function syncGarantNotification(task: Task) {
   const resolved = garant ? resolveChannelAndContact(garant) : null;
 
   if (!garant || !resolved) {
-    // On prévient plutôt que d'échouer silencieusement sur une fonctionnalité de sécurité.
     useUIStore.getState().addToast({
       message: "Impossible de programmer l'alerte Garant pour cette tâche (contact manquant).",
       type: 'warning',
@@ -101,11 +173,13 @@ async function syncGarantNotification(task: Task) {
 }
 
 // Les tâches restent 100% locales (architecture local-first) — seule
-// l'alerte Garant associée est synchronisée (syncGarantNotification ci-dessus).
+// l'alerte Garant associée est synchronisée (syncGarantNotification), et
+// seule la liste des zones geofencées est réenregistrée auprès de l'OS
+// (syncGeofences).
 export const useTasksStore = create<TasksState & { _setNotificationId: (taskId: string, notificationId: string | undefined) => void }>()(
   persist(
     (set) => ({
-      tasks: MOCK_TASKS,
+      tasks: [],
 
       _setNotificationId: (taskId, notificationId) => set((state) => ({
         tasks: state.tasks.map((t) => (t.id === taskId ? { ...t, notificationId } : t)),
@@ -123,6 +197,7 @@ export const useTasksStore = create<TasksState & { _setNotificationId: (taskId: 
         set((state) => ({ tasks: [...state.tasks, task] }));
         syncAlarmForTask(task);
         syncGarantNotification(task).catch(() => {});
+        syncGeofences();
         return task;
       },
 
@@ -134,6 +209,7 @@ export const useTasksStore = create<TasksState & { _setNotificationId: (taskId: 
         if (updated) {
           syncAlarmForTask(updated);
           syncGarantNotification(updated).catch(() => {});
+          syncGeofences();
         }
         return { tasks };
       }),
@@ -145,18 +221,43 @@ export const useTasksStore = create<TasksState & { _setNotificationId: (taskId: 
           notificationsApi.cancel(task.notificationId).catch(() => {});
         }
         set((state) => ({ tasks: state.tasks.filter((t) => t.id !== id) }));
+        syncGeofences();
       },
 
       completeTask: (id) => {
         clearAlarmForTask(id);
         set((state) => {
+          const now = new Date().toISOString();
           const tasks = state.tasks.map((t) =>
             t.id === id
-              ? { ...t, status: 'completed' as const, completedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
+              ? { ...t, status: 'completed' as const, completedAt: now, updatedAt: now }
               : t,
           );
-          const updated = tasks.find((t) => t.id === id);
-          if (updated) syncGarantNotification(updated).catch(() => {});
+          const completed = tasks.find((t) => t.id === id);
+          if (completed) syncGarantNotification(completed).catch(() => {});
+
+          // Tâche récurrente : créer automatiquement la prochaine occurrence.
+          // La récurrence suppose une heure fixe — une tâche à lieu n'en a pas.
+          if (completed?.recurrence && completed.scheduledAt) {
+            const nextScheduledAt = getNextOccurrence(completed.scheduledAt, completed.recurrence);
+            const nextTask: Task = {
+              ...completed,
+              id:             Date.now().toString(),
+              status:         'pending',
+              scheduledAt:    nextScheduledAt,
+              completedAt:    undefined,
+              notificationId: undefined,
+              createdAt:      now,
+              updatedAt:      now,
+            };
+            syncAlarmForTask(nextTask);
+            syncGarantNotification(nextTask).catch(() => {});
+            const nextTasks = [...tasks, nextTask];
+            syncGeofences();
+            return { tasks: nextTasks };
+          }
+
+          syncGeofences();
           return { tasks };
         });
       },
@@ -177,16 +278,30 @@ export const useTasksStore = create<TasksState & { _setNotificationId: (taskId: 
     }),
     {
       name:    'actio-tasks',
-      // ── Couche storage ──────────────────────────────────────────────────
-      //
-      // ▶ MMKV — activer en prod (rebuild natif requis)
-      //
-      // import { mmkvStorage } from '@/lib/mmkvStorage';
-      // storage: createJSONStorage(() => mmkvStorage),
-      //
-      // ▶ AsyncStorage — actif pour l'instant (Expo Go / dev sans rebuild)
-      storage: createJSONStorage(() => AsyncStorage),
+      storage: createJSONStorage(() => mmkvStorage),
       partialize: (state) => ({ tasks: state.tasks }),
+      version: 1,
+      migrate: (persisted) => {
+        const state = persisted as { tasks?: Task[] };
+        const MOCK_IDS = new Set(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
+        if (Array.isArray(state?.tasks)) {
+          state.tasks = state.tasks.filter((t) => !MOCK_IDS.has(t.id));
+        }
+        return state;
+      },
+      // Après rechargement depuis MMKV (redémarrage app) : reschedule les
+      // timeouts JS pour les tâches à heure, et réenregistre les zones
+      // geofencées auprès de l'OS pour les tâches à lieu. Les triggers
+      // notifee survivent au redémarrage sans intervention — seuls les
+      // setTimeout JS et les zones geofencées doivent être réarmés.
+      onRehydrateStorage: () => (state) => {
+        if (!state?.tasks) return;
+        for (const task of state.tasks) {
+          if (task.status === 'completed' || task.reminderMode === 'location') continue;
+          scheduleJsTimeout(task);
+        }
+        syncGeofences();
+      },
     },
   ),
 );

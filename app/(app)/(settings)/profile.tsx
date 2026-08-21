@@ -32,6 +32,8 @@ import { EditTextSheet, type EditTextSheetHandle } from '@/components/settings/E
 import { Shadows, Animation, Gradients } from '@/constants/theme';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '@/stores/auth.store';
+import { useTasksStore } from '@/stores/tasks.store';
+import { useStatsData } from '@/hooks/useStatsData';
 import type { LucideIcon } from 'lucide-react-native';
 
 // ─── Validation ───────────────────────────────────────────────────────────────
@@ -241,10 +243,15 @@ export default function ProfileScreen() {
   const [phone, setPhone] = useState<string | null>(user?.phone ?? null);
   const [avatarUri, setAvatarUri] = useState<string | null>(user?.avatarUrl ?? null);
   const email   = user?.email ?? 'adama.diallo@actio.app';
-  const isPro   = user?.isPro ?? true;
-  const score   = 87;
-  const tasks   = 47;
-  const streak  = 7;
+  const isPro   = user?.isPro ?? false;
+
+  const allTasks     = useTasksStore((s) => s.tasks);
+  const totalTasks   = allTasks.length;
+  const completedCount = allTasks.filter((t) => t.status === 'completed').length;
+  const score        = totalTasks > 0 ? Math.round((completedCount / totalTasks) * 100) : 0;
+
+  const { data: statsData } = useStatsData({ period: '30j' });
+  const streak = statsData?.overview.currentStreak ?? 0;
 
   const memberSinceDate  = user?.createdAt ? new Date(user.createdAt) : new Date('2025-01-14');
   const memberSinceLabel = memberSinceDate.toLocaleDateString(i18n.language, { month: 'long', year: 'numeric' });
@@ -375,9 +382,9 @@ export default function ProfileScreen() {
           )}
 
           <View className="flex-row gap-sm mt-2xl w-full">
-            <StatCard value={`${score}%`} label={t('stats.score')} color="#00D68F" />
-            <StatCard value={tasks} label={t('stats.tasks')} color="#F0F6FF" />
-            <StatCard value={`${streak}j`} label={t('stats.streak')} color="#FFB800" />
+            <StatCard value={`${score}%`}     label={t('stats.score')}  color="#00D68F" />
+            <StatCard value={totalTasks}      label={t('stats.tasks')}  color="#F0F6FF" />
+            <StatCard value={`${streak}j`}    label={t('stats.streak')} color="#FFB800" />
           </View>
         </View>
 

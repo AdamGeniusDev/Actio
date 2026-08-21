@@ -1,6 +1,7 @@
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import * as Localization from 'expo-localization';
+import { createMMKV } from 'react-native-mmkv';
 
 import frCommon      from '@/locales/fr/common.json';
 import frOnboarding  from '@/locales/fr/onboarding.json';
@@ -43,23 +44,12 @@ export const LANGUAGE_META: Record<SupportedLanguage, { nativeName: string; regi
 const LANG_KEY = '@actio/language';
 
 // ── Couche storage ────────────────────────────────────────────────────────────
-//
-// ▶ MMKV — activer en prod (rebuild natif requis)
-//
-// import { MMKV } from 'react-native-mmkv';
-// const _mmkv = new MMKV({ id: 'actio' });
-// const storageLangGet = (_key: string): string | null =>
-//   _mmkv.getString(_key) ?? null;
-// const storageLangSet = (_key: string, _val: string): void =>
-//   _mmkv.set(_key, _val);
-//
-// ▶ AsyncStorage — actif pour l'instant (Expo Go / dev sans rebuild)
 
-import AsyncStorage from '@react-native-async-storage/async-storage';
-const storageLangGet = (key: string): Promise<string | null> =>
-  AsyncStorage.getItem(key);
-const storageLangSet = (key: string, val: string): Promise<void> =>
-  AsyncStorage.setItem(key, val).then(() => {});
+const _mmkv = createMMKV({ id: 'actio' });
+const storageLangGet = (key: string): string | null =>
+  _mmkv.getString(key) ?? null;
+const storageLangSet = (key: string, val: string): void =>
+  _mmkv.set(key, val);
 
 // ── Language detector ─────────────────────────────────────────────────────────
 
@@ -69,7 +59,7 @@ const LanguageDetector = {
 
   detect: async (callback: (lang: string) => void) => {
     try {
-      const saved = await storageLangGet(LANG_KEY);
+      const saved = storageLangGet(LANG_KEY);
       if (saved && SUPPORTED_LANGUAGES.includes(saved as SupportedLanguage)) {
         callback(saved);
         return;
@@ -86,7 +76,7 @@ const LanguageDetector = {
 
   cacheUserLanguage: async (lang: string) => {
     try {
-      await storageLangSet(LANG_KEY, lang);
+      storageLangSet(LANG_KEY, lang);
     } catch {}
   },
 };

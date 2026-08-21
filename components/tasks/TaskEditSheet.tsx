@@ -30,8 +30,6 @@ export const TaskEditSheet = forwardRef<TaskEditSheetHandle>((_, ref) => {
 
   const [title, setTitle] = useState('');
   const [form, setForm]   = useState<TaskFormValue | null>(null);
-  // Stable — évite de repasser une nouvelle fonction à TaskFormBody à chaque
-  // rendu (ex: à chaque frappe dans le champ titre, qui re-render ce parent).
   const handleFormChange = useCallback(
     (patch: Partial<TaskFormValue>) => setForm((f) => (f ? { ...f, ...patch } : f)),
     [],
@@ -49,11 +47,12 @@ export const TaskEditSheet = forwardRef<TaskEditSheetHandle>((_, ref) => {
     if (!task) return;
     setTitle(task.title);
     setForm({
-      alertMode:     task.location ? 'location' : 'time',
+      alertMode:     task.reminderMode,
       iconType:      task.iconType,
-      date:          dayjs(task.scheduledAt),
+      date:          task.scheduledAt ? dayjs(task.scheduledAt) : dayjs().add(1, 'hour').startOf('hour'),
       category:      task.category,
       priority:      task.priority,
+      recurrence:    task.recurrence ?? null,
       garantEnabled: !!task.garantId,
       garantId:      task.garantId,
       location:      task.location,
@@ -64,14 +63,16 @@ export const TaskEditSheet = forwardRef<TaskEditSheetHandle>((_, ref) => {
   function handleSave() {
     if (!task || !form || !title.trim()) return;
     updateTask(task.id, {
-      title: title.trim(),
-      iconType: form.iconType,
-      scheduledAt: form.date.toISOString(),
-      category: form.category,
-      priority: form.priority,
-      garantId: form.garantEnabled ? form.garantId : undefined,
-      location: form.alertMode === 'location' ? form.location : undefined,
-      action: form.iconType === 'call' ? form.action : undefined,
+      title:        title.trim(),
+      iconType:     form.iconType,
+      reminderMode: form.alertMode,
+      scheduledAt:  form.alertMode === 'time' ? form.date.toISOString() : undefined,
+      category:     form.category,
+      priority:     form.priority,
+      garantId:     form.garantEnabled ? form.garantId : undefined,
+      location:     form.alertMode === 'location' ? form.location : undefined,
+      action:       form.iconType === 'call' ? form.action : undefined,
+      recurrence:   form.alertMode === 'time' ? (form.recurrence ?? undefined) : undefined,
     });
     sheetRef.current?.dismiss();
   }
@@ -95,10 +96,6 @@ export const TaskEditSheet = forwardRef<TaskEditSheetHandle>((_, ref) => {
     );
   }
 
-  // Pied fixe via le mécanisme dédié de la lib (footerComponent +
-  // BottomSheetFooter) — pris en compte par le calcul interne de hauteur du
-  // sheet et gère correctement le clavier (remonte au-dessus au lieu d'être
-  // masqué dessous).
   const renderFooter = useCallback((props: BottomSheetFooterProps) => (
     <BottomSheetFooter {...props}>
       <View
@@ -177,7 +174,6 @@ export const TaskEditSheet = forwardRef<TaskEditSheetHandle>((_, ref) => {
           <TaskFormBody value={form} onChange={handleFormChange} />
         )}
 
-        {/* Espace tampon pour que le dernier champ ne soit jamais masqué par le pied fixe */}
         <View style={{ height: 90 }} />
       </BottomSheetScrollView>
     </BottomSheetModal>

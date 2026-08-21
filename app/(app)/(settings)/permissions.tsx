@@ -3,16 +3,14 @@ import { View, Text, ScrollView, Pressable, Platform, Linking, AppState } from '
 import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-// ▶ expo-notifications — module natif, nécessite un build development pour
-// être testé (même limitation que dans (onboarding)/permissions.tsx).
-// import * as Notifications from 'expo-notifications';
+import * as Notifications from 'expo-notifications';
 import * as Contacts from 'expo-contacts';
 import * as ExpoCalendar from 'expo-calendar/legacy';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import * as IntentLauncher from 'expo-intent-launcher';
 import {
-  // Bell, // ← décommenter avec notifications
+  Bell,
   Users,
   Calendar as CalendarIcon,
   MapPin,
@@ -31,8 +29,7 @@ import { Badge } from '@/components/ui/Badge';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 type PermissionKey  =
-  // 'notifications' | // ← décommenter quand expo-notifications est buildé nativement
-  'contacts' | 'calendar' | 'location' | 'photos';
+  'notifications' | 'contacts' | 'calendar' | 'location' | 'photos';
 type PermissionStatus = 'granted' | 'denied' | 'undetermined';
 
 interface PermissionConfig {
@@ -42,7 +39,7 @@ interface PermissionConfig {
 }
 
 const PERMISSIONS: PermissionConfig[] = [
-  // { key: 'notifications', icon: Bell, iconColor: '#FF6B1A' }, // ← décommenter avec notifications
+  { key: 'notifications', icon: Bell, iconColor: '#FF6B1A' },
   { key: 'contacts',      icon: Users,       iconColor: '#4D9EFF' },
   { key: 'calendar',      icon: CalendarIcon, iconColor: '#00D68F' },
   { key: 'location',      icon: MapPin,      iconColor: '#4D9EFF' },
@@ -53,12 +50,10 @@ const PERMISSION_HANDLERS: Record<PermissionKey, {
   check:   () => Promise<{ status: PermissionStatus; canAskAgain: boolean }>;
   request: () => Promise<{ status: PermissionStatus; canAskAgain: boolean }>;
 }> = {
-  // ── Décommenter quand expo-notifications est installé et branché ──────────
-  // notifications: {
-  //   check:   async () => toResult(await Notifications.getPermissionsAsync()),
-  //   request: async () => toResult(await Notifications.requestPermissionsAsync()),
-  // },
-  // ─────────────────────────────────────────────────────────────────────────
+  notifications: {
+    check:   async () => toResult(await Notifications.getPermissionsAsync()),
+    request: async () => toResult(await Notifications.requestPermissionsAsync()),
+  },
   contacts: {
     check:   async () => toResult(await Contacts.getPermissionsAsync()),
     request: async () => toResult(await Contacts.requestPermissionsAsync()),

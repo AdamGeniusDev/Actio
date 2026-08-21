@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { View, Text, ScrollView, Pressable } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ChevronLeft, User, Timer, Flame, Zap } from 'lucide-react-native';
+import { ChevronLeft, User, Shield, Flame, Zap } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import dayjs from 'dayjs';
 import 'dayjs/locale/fr';
@@ -16,12 +16,6 @@ import { BackButton } from '@/components/ui/BackButton';
 function formatLongDate(date: string, lang: string): string {
   const formatted = dayjs(date).locale(lang === 'en' ? 'en' : 'fr').format('dddd D MMMM');
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
-}
-
-function formatMinutes(totalMinutes: number): string {
-  const h = Math.floor(totalMinutes / 60);
-  const m = totalMinutes % 60;
-  return h > 0 ? `${h}h ${m}min` : `${m}min`;
 }
 
 export default function StatsDayScreen() {
@@ -81,9 +75,9 @@ export default function StatsDayScreen() {
             {/* Mini-cards stats */}
             <View className="flex-row gap-sm mb-2xl">
               <View className="flex-1 bg-card rounded-md border border-subtle items-center py-md gap-1">
-                <Timer size={16} color="#4D9EFF" />
+                <Shield size={16} color="#4D9EFF" />
                 <Text className="font-space-bold text-[16px] text-text-primary">
-                  {formatMinutes(data.timeSavedMinutes)}
+                  {data.garantProtectedCount}
                 </Text>
                 <Text className="font-inter-medium text-[10px] text-text-muted tracking-[0.6px]">
                   {t('day.stats.saved')}

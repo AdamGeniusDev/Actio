@@ -34,9 +34,11 @@ import { ScreenHeader } from '@/components/layout/ScreenHeader';
 import { Button } from '@/components/ui/Button';
 import { useAuthStore } from '@/stores/auth.store';
 import { Animation } from '@/constants/theme';
+import dayjs from 'dayjs';
 import { CONFIG } from '@/constants/config';
 import { LANGUAGE_META, type SupportedLanguage } from '@/lib/i18n';
 import { shareApp, contactSupport } from '@/utils/sharing.utils';
+import { useGarantsStore } from '@/stores/garants.store';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -189,7 +191,7 @@ export default function SettingsScreen() {
   const { user, logout } = useAuthStore();
   const isPro            = user?.isPro ?? false;
 
-  const garantsCount    = 2;
+  const garantsCount    = useGarantsStore((s) => s.garants.length);
   const garantsSublabel = t('sections.app.garants.subtitle', { count: garantsCount });
   const currentLanguageMeta = LANGUAGE_META[i18n.language as SupportedLanguage];
   const langSublabel    = `${currentLanguageMeta.nativeName} (${currentLanguageMeta.region})`;
@@ -263,7 +265,11 @@ export default function SettingsScreen() {
             iconColor="#FF6B1A"
             label={t('sections.account.subscription.label')}
             sublabel={isPro
-              ? t('sections.account.subscription.sublabelPro')
+              ? t('sections.account.subscription.sublabelPro', {
+                  date: user?.currentPeriodEnd
+                    ? dayjs(user.currentPeriodEnd).format('DD/MM/YYYY')
+                    : '—',
+                })
               : t('sections.account.subscription.sublabelFree')}
             onPress={() => router.push('/(pro)/features' as any)}
           />

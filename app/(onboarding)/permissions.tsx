@@ -8,7 +8,7 @@ import {
   ChevronUp,
   Info,
   BatteryCharging,
-  // Bell,     // ← décommenter avec notifications
+  Bell,
   Users,
   Calendar as CalendarIcon,
   MapPin,
@@ -24,6 +24,7 @@ import Animated, {
   FadeOut,
 } from 'react-native-reanimated';
 
+import * as Notifications from 'expo-notifications';
 import * as Contacts from 'expo-contacts';
 import * as ExpoCalendar from 'expo-calendar/legacy';
 import * as Location from 'expo-location';
@@ -40,7 +41,7 @@ import { BackButton } from '@/components/ui/BackButton';
 
 type PermissionKey =
   | 'battery'
-  // | 'notifications' // ← décommenter quand expo-notifications est branché
+  | 'notifications'
   | 'contacts'
   | 'calendar'
   | 'location';
@@ -92,17 +93,15 @@ const PERMISSION_CONFIGS: PermissionConfig[] = [
     hasBadge: true,
     badgeVariant: 'accent',
   },
-  // ── Décommenter quand expo-notifications est installé et branché ──────────
-  // {
-  //   key: 'notifications',
-  //   icon: Bell,
-  //   iconBgClass: 'bg-accent-muted',
-  //   iconColor: '#FF6B1A',
-  //   essential: true,
-  //   hasBadge: true,
-  //   badgeVariant: 'accent',
-  // },
-  // ─────────────────────────────────────────────────────────────────────────
+  {
+    key: 'notifications',
+    icon: Bell,
+    iconBgClass: 'bg-accent-muted',
+    iconColor: '#FF6B1A',
+    essential: true,
+    hasBadge: true,
+    badgeVariant: 'accent',
+  },
   {
     key: 'contacts',
     icon: Users,
@@ -141,19 +140,16 @@ const PERMISSION_HANDLERS: Record<PermissionKey, PermissionHandler> = {
       return { granted: true, canAskAgain: true };
     },
   },
-  // ── Décommenter quand expo-notifications est installé et branché ──────────
-  // import * as Notifications from 'expo-notifications'; à ajouter en haut
-  // notifications: {
-  //   check: async () => {
-  //     const { status } = await Notifications.getPermissionsAsync();
-  //     return status === 'granted';
-  //   },
-  //   request: async () => {
-  //     const { status, canAskAgain } = await Notifications.requestPermissionsAsync();
-  //     return { granted: status === 'granted', canAskAgain };
-  //   },
-  // },
-  // ─────────────────────────────────────────────────────────────────────────
+  notifications: {
+    check: async () => {
+      const { status } = await Notifications.getPermissionsAsync();
+      return status === 'granted';
+    },
+    request: async () => {
+      const { status, canAskAgain } = await Notifications.requestPermissionsAsync();
+      return { granted: status === 'granted', canAskAgain };
+    },
+  },
   contacts: {
     check: async () => (await Contacts.getPermissionsAsync()).status === 'granted',
     request: async () => {
@@ -297,7 +293,7 @@ export default function PermissionsScreen() {
   // ── State ──
   const [values, setValues] = useState<Record<PermissionKey, boolean>>({
     battery: false,
-    // notifications: false, // ← décommenter avec le handler
+    notifications: false,
     contacts: false,
     calendar: false,
     location: false,
