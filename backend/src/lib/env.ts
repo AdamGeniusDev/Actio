@@ -14,6 +14,8 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().min(1).transform((value) => value.split(",").map((id) => id.trim())),
   GOOGLE_CLIENT_SECRET: z.string().min(1),
   GOOGLE_PLACES_API_KEY: z.string().min(1),
+  // Recherche de lieux quand Google refuse. Clé gratuite sur geoapify.com.
+  GEOAPIFY_API_KEY: z.string().optional(),
 
   // OpenRouter — plus utilisé activement (remplacé par Groq), conservé pour compatibilité.
   // Groq — transcription Whisper (audio → texte) + parsing LLM (Llama 3.3 70B).

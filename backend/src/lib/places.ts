@@ -6,16 +6,18 @@ interface Near { lat: number; lng: number }
 
 export type PlaceLanguage = "fr" | "en";
 
-const TIMEOUT_MS = 6000;
+const TIMEOUT_MS = 3500;
 const CACHE_MS = 24 * 60 * 60 * 1000;
 const CACHE_MAX = 1000;
 const GOOGLE_RETRY_MS = 60 * 60 * 1000;
+const PHOTON_RETRY_MS = 5 * 60 * 1000;
 
 const cache = new Map<string, { at: number; predictions: PlacePrediction[] }>();
 /** Google refuse tout sans facturation : inutile de le rappeler à chaque frappe. */
 let googlePausedUntil = 0;
+let photonPausedUntil = 0;
 
-/** Google d'abord s'il est utilisable, sinon OpenStreetMap (Photon, gratuit). */
+/** Google s'il est utilisable, puis Geoapify, puis Photon (gratuit, mais sans garantie). */
 export async function searchPlaces(input: string, near?: Near, lang: PlaceLanguage = "fr"): Promise<PlacePrediction[]> {
   // Position arrondie à ~10 km : assez pour favoriser les lieux proches,
   // sans transmettre la position exacte de l'utilisateur.
@@ -26,7 +28,9 @@ export async function searchPlaces(input: string, near?: Near, lang: PlaceLangua
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.predictions;
 
-  const predictions = (await searchGoogle(query, lang, area)) ?? (await searchOpenStreetMap(query, lang, area));
+  const predictions = (await searchGoogle(query, lang, area))
+    ?? (await searchGeoapify(query, lang, area))
+    ?? (await searchPhoton(query, lang, area));
 
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
   cache.set(key, { at: Date.now(), predictions });
@@ -64,12 +68,49 @@ async function searchGoogle(input: string, lang: PlaceLanguage, near?: Near): Pr
   return null;
 }
 
+/** Coordonnées déjà connues : l'identifiant les porte, sans second appel. */
+function toPrediction(lat: number, lng: number, label: string): PlacePrediction {
+  return { placeId: `osm:${lat},${lng}:${label}`, label };
+}
+
+/** Rend null si aucune clé n'est configurée ou si le service échoue. */
+async function searchGeoapify(input: string, lang: PlaceLanguage, near?: Near): Promise<PlacePrediction[] | null> {
+  if (!env.GEOAPIFY_API_KEY) return null;
+
+  const url = new URL("https://api.geoapify.com/v1/geocode/autocomplete");
+  url.searchParams.set("text", input);
+  url.searchParams.set("format", "json");
+  url.searchParams.set("lang", lang);
+  url.searchParams.set("limit", "8");
+  if (near) url.searchParams.set("bias", `proximity:${near.lng},${near.lat}`);
+  url.searchParams.set("apiKey", env.GEOAPIFY_API_KEY);
+
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`réponse ${res.status}`);
+    const { results } = (await res.json()) as {
+      results: { lat: number; lon: number; address_line1?: string; address_line2?: string; formatted?: string }[];
+    };
+    const byLabel = new Map<string, PlacePrediction>();
+    for (const r of results) {
+      const label = [r.address_line1, r.address_line2].filter(Boolean).join(", ") || r.formatted;
+      if (label && !byLabel.has(label)) byLabel.set(label, toPrediction(r.lat, r.lon, label));
+    }
+    return [...byLabel.values()];
+  } catch (error) {
+    console.error("[places] Geoapify indisponible:", error instanceof Error ? error.message : "erreur inconnue");
+    return null;
+  }
+}
+
 interface PhotonFeature {
   geometry: { coordinates: [number, number] };
   properties: Partial<Record<"name" | "housenumber" | "street" | "district" | "city" | "country", string>>;
 }
 
-async function searchOpenStreetMap(input: string, lang: PlaceLanguage, near?: Near): Promise<PlacePrediction[]> {
+async function searchPhoton(input: string, lang: PlaceLanguage, near?: Near): Promise<PlacePrediction[]> {
+  if (Date.now() < photonPausedUntil) throw new Error("Photon est en pause après un échec");
+
   const url = new URL("https://photon.komoot.io/api/");
   url.searchParams.set("q", input);
   url.searchParams.set("lang", lang);
@@ -84,7 +125,10 @@ async function searchOpenStreetMap(input: string, lang: PlaceLanguage, near?: Ne
   const call = () =>
     fetch(url, { headers: { "User-Agent": "actio-backend" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
 
-  let res = await call();
+  let res = await call().catch((error) => {
+    photonPausedUntil = Date.now() + PHOTON_RETRY_MS;
+    throw error;
+  });
   // Le service refuse les demandes trop rapprochées : une seconde chance suffit souvent.
   if (res.status === 429 || res.status === 503) {
     await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -101,8 +145,7 @@ async function searchOpenStreetMap(input: string, lang: PlaceLanguage, near?: Ne
     if (!label || seen.has(label)) continue;
     seen.add(label);
     const [lng, lat] = geometry.coordinates;
-    // Les coordonnées sont déjà connues : l'identifiant les porte, sans second appel.
-    predictions.push({ placeId: `osm:${lat},${lng}:${label}`, label });
+    predictions.push(toPrediction(lat, lng, label));
   }
   return predictions;
 }
