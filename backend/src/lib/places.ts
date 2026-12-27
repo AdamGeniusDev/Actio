@@ -4,8 +4,8 @@ export interface PlacePrediction { placeId: string; label: string }
 export interface PlaceDetails { latitude: number; longitude: number; label: string }
 interface Near { lat: number; lng: number }
 
-/** Cotonou : point de référence quand l'app ne connaît pas la position. */
-const DEFAULT_NEAR: Near = { lat: 6.3703, lng: 2.3912 };
+export type PlaceLanguage = "fr" | "en";
+
 const TIMEOUT_MS = 6000;
 const CACHE_MS = 24 * 60 * 60 * 1000;
 const CACHE_MAX = 1000;
@@ -16,17 +16,17 @@ const cache = new Map<string, { at: number; predictions: PlacePrediction[] }>();
 let googlePausedUntil = 0;
 
 /** Google d'abord s'il est utilisable, sinon OpenStreetMap (Photon, gratuit). */
-export async function searchPlaces(input: string, near: Near = DEFAULT_NEAR): Promise<PlacePrediction[]> {
+export async function searchPlaces(input: string, near?: Near, lang: PlaceLanguage = "fr"): Promise<PlacePrediction[]> {
   // Position arrondie à ~10 km : assez pour favoriser les lieux proches,
   // sans transmettre la position exacte de l'utilisateur.
-  const area = { lat: Number(near.lat.toFixed(1)), lng: Number(near.lng.toFixed(1)) };
+  const area = near && { lat: Number(near.lat.toFixed(1)), lng: Number(near.lng.toFixed(1)) };
   const query = input.trim().replace(/\s+/g, " ").slice(0, 120);
-  const key = `${query.toLowerCase()}|${area.lat}|${area.lng}`;
+  const key = `${query.toLowerCase()}|${area?.lat}|${area?.lng}|${lang}`;
 
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.predictions;
 
-  const predictions = (await searchGoogle(query, area)) ?? (await searchOpenStreetMap(query, area));
+  const predictions = (await searchGoogle(query, lang, area)) ?? (await searchOpenStreetMap(query, lang, area));
 
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
   cache.set(key, { at: Date.now(), predictions });
@@ -34,15 +34,17 @@ export async function searchPlaces(input: string, near: Near = DEFAULT_NEAR): Pr
 }
 
 /** Rend null si Google n'est pas utilisable. */
-async function searchGoogle(input: string, near: Near): Promise<PlacePrediction[] | null> {
+async function searchGoogle(input: string, lang: PlaceLanguage, near?: Near): Promise<PlacePrediction[] | null> {
   if (Date.now() < googlePausedUntil) return null;
 
   const url = new URL("https://maps.googleapis.com/maps/api/place/autocomplete/json");
   url.searchParams.set("input", input);
   url.searchParams.set("key", env.GOOGLE_PLACES_API_KEY);
-  url.searchParams.set("language", "fr");
-  url.searchParams.set("location", `${near.lat},${near.lng}`);
-  url.searchParams.set("radius", "50000");
+  url.searchParams.set("language", lang);
+  if (near) {
+    url.searchParams.set("location", `${near.lat},${near.lng}`);
+    url.searchParams.set("radius", "50000");
+  }
 
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -67,15 +69,17 @@ interface PhotonFeature {
   properties: Partial<Record<"name" | "housenumber" | "street" | "district" | "city" | "country", string>>;
 }
 
-async function searchOpenStreetMap(input: string, near: Near): Promise<PlacePrediction[]> {
+async function searchOpenStreetMap(input: string, lang: PlaceLanguage, near?: Near): Promise<PlacePrediction[]> {
   const url = new URL("https://photon.komoot.io/api/");
   url.searchParams.set("q", input);
-  url.searchParams.set("lang", "fr");
+  url.searchParams.set("lang", lang);
   url.searchParams.set("limit", "8");
-  url.searchParams.set("lat", String(near.lat));
-  url.searchParams.set("lon", String(near.lng));
-  url.searchParams.set("zoom", "11");
-  url.searchParams.set("location_bias_scale", "0.3");
+  if (near) {
+    url.searchParams.set("lat", String(near.lat));
+    url.searchParams.set("lon", String(near.lng));
+    url.searchParams.set("zoom", "11");
+    url.searchParams.set("location_bias_scale", "0.3");
+  }
 
   const call = () =>
     fetch(url, { headers: { "User-Agent": "actio-backend" }, signal: AbortSignal.timeout(TIMEOUT_MS) });

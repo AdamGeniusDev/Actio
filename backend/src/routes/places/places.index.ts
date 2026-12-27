@@ -12,8 +12,10 @@ placesRouter.get("/places/autocomplete", async (c) => {
   const lng = Number.parseFloat(c.req.query("lng") ?? "");
   const near = Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : undefined;
 
+  const lang = c.req.query("lang") === "en" ? "en" : "fr";
+
   try {
-    return c.json({ predictions: await searchPlaces(input, near) });
+    return c.json({ predictions: await searchPlaces(input, near, lang) });
   } catch (error) {
     console.error("[places] Recherche impossible:", error instanceof Error ? error.message : "erreur inconnue");
     return c.json({ predictions: [] }, 502);
