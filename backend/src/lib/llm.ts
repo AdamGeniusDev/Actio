@@ -30,9 +30,10 @@ const PARSE_TASK_TOOL = {
 };
 
 // ─── Groq LLM — parsing texte → tâche structurée ─────────────────────────────
-// llama-3.3-70b-versatile : gratuit, 14 400 req/jour, function calling natif.
+// gpt-oss-120b : remplaçant conseillé par Groq pour llama-3.3-70b-versatile, retiré
+// le 16/08/2026. Prochains retraits : https://console.groq.com/docs/deprecations
 // API compatible OpenAI → même structure que l'appel OpenRouter.
-const GROQ_LLM_MODEL = "llama-3.3-70b-versatile";
+const GROQ_LLM_MODEL = "openai/gpt-oss-120b";
 
 type Message = { role: "system" | "user"; content: string };
 
@@ -45,7 +46,9 @@ async function callGroqForTask(messages: Message[]): Promise<ParsedTask> {
     },
     body: JSON.stringify({
       model: GROQ_LLM_MODEL,
-      max_tokens: 512,
+      // Ce modèle réfléchit avant de répondre, et sa réflexion compte dans la limite.
+      max_tokens: 1024,
+      reasoning_effort: "low",
       messages,
       tools: [PARSE_TASK_TOOL],
       tool_choice: { type: "function", function: { name: "create_task" } },
@@ -66,11 +69,24 @@ async function callGroqForTask(messages: Message[]): Promise<ParsedTask> {
   return JSON.parse(toolCall.function.arguments) as ParsedTask;
 }
 
+// Les modèles se trompent en calculant les jours de la semaine : on leur donne
+// le calendrier des 8 prochains jours, à la date locale de l'utilisateur.
+function upcomingDays(now: string): string {
+  const today = new Date(`${now.slice(0, 10)}T12:00:00Z`);
+  if (Number.isNaN(today.getTime())) return "";
+  return Array.from({ length: 8 }, (_, i) => {
+    const day = new Date(today.getTime() + i * 86_400_000);
+    const name = day.toLocaleDateString("fr-FR", { weekday: "long", timeZone: "UTC" });
+    const note = i === 0 ? " (aujourd'hui)" : i === 1 ? " (demain)" : "";
+    return `${name} ${day.toISOString().slice(0, 10)}${note}`;
+  }).join(", ");
+}
+
 // Stateless : rien n'est persisté avant/après l'appel.
 export async function parseTaskFromText(text: string, now: string): Promise<ParsedTask> {
   return callGroqForTask([
     { role: "system", content: TASK_PARSING_SYSTEM_PROMPT },
-    { role: "user", content: `Heure actuelle : ${now}\nDemande de l'utilisateur : "${text}"` },
+    { role: "user", content: `Heure actuelle : ${now}\nCalendrier : ${upcomingDays(now)}\nDemande de l'utilisateur : "${text}"` },
   ]);
 }
 

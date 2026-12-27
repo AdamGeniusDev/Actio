@@ -1,73 +1,36 @@
 import { Hono } from "hono";
-import env from "@/lib/env";
+import { getPlaceDetails, searchPlaces } from "@/lib/places";
 
-// Proxy vers Google Places — la clé ne quitte jamais le serveur.
+// Recherche de lieux côté serveur : la clé Google ne quitte jamais le serveur.
 const placesRouter = new Hono();
 
 placesRouter.get("/places/autocomplete", async (c) => {
-  const input = c.req.query("input");
-  const lat = c.req.query("lat");
-  const lng = c.req.query("lng");
+  const input = c.req.query("input")?.trim() ?? "";
+  if (input.length < 3) return c.json({ predictions: [] });
 
-  if (!input || input.trim().length < 3) {
-    return c.json({ predictions: [] });
-  }
+  const lat = Number.parseFloat(c.req.query("lat") ?? "");
+  const lng = Number.parseFloat(c.req.query("lng") ?? "");
+  const near = Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : undefined;
 
-  const url = new URL("https://maps.googleapis.com/maps/api/place/autocomplete/json");
-  url.searchParams.set("input", input);
-  url.searchParams.set("key", env.GOOGLE_PLACES_API_KEY);
-  url.searchParams.set("language", "fr");
-  url.searchParams.set("components", "country:bj");
-  if (lat && lng) {
-    url.searchParams.set("location", `${lat},${lng}`);
-    url.searchParams.set("radius", "50000");
-  }
-
-  const res = await fetch(url.toString());
-  const data = (await res.json()) as {
-    predictions: { place_id: string; description: string }[];
-    status: string;
-    error_message?: string;
-  };
-
-  if (data.status !== "OK" && data.status !== "ZERO_RESULTS") {
-    console.error(`[places] Google a répondu ${data.status}: ${data.error_message ?? 'pas de détail fourni'}`);
+  try {
+    return c.json({ predictions: await searchPlaces(input, near) });
+  } catch (error) {
+    console.error("[places] Recherche impossible:", error instanceof Error ? error.message : "erreur inconnue");
     return c.json({ predictions: [] }, 502);
   }
-
-  return c.json({
-    predictions: data.predictions.map((p) => ({ placeId: p.place_id, label: p.description })),
-  });
 });
 
 placesRouter.get("/places/details", async (c) => {
   const placeId = c.req.query("placeId");
   if (!placeId) return c.json({ error: "placeId manquant" }, 400);
 
-  const url = new URL("https://maps.googleapis.com/maps/api/place/details/json");
-  url.searchParams.set("place_id", placeId);
-  url.searchParams.set("fields", "geometry,formatted_address,name");
-  url.searchParams.set("key", env.GOOGLE_PLACES_API_KEY);
-
-  const res = await fetch(url.toString());
-  const data = (await res.json()) as {
-    result?: { geometry?: { location?: { lat: number; lng: number } }; formatted_address?: string; name?: string };
-    status: string;
-    error_message?: string;
-  };
-
-  if (data.status !== "OK" || !data.result?.geometry?.location) {
-    console.error(`[places] Google a répondu ${data.status}: ${data.error_message ?? 'pas de détail fourni'}`);
-    return c.json({ error: "Lieu introuvable" }, 404);
+  try {
+    const place = await getPlaceDetails(placeId);
+    return place ? c.json(place) : c.json({ error: "Lieu introuvable" }, 404);
+  } catch (error) {
+    console.error("[places] Détails impossibles:", error instanceof Error ? error.message : "erreur inconnue");
+    return c.json({ error: "Lieu introuvable" }, 502);
   }
-
-  return c.json({
-    latitude: data.result.geometry.location.lat,
-    longitude: data.result.geometry.location.lng,
-    label: data.result.name
-      ? `${data.result.name}, ${data.result.formatted_address}`
-      : data.result.formatted_address,
-  });
 });
 
 export default placesRouter;

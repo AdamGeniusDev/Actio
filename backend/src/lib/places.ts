@@ -1,0 +1,133 @@
+import env from "@/lib/env";
+
+export interface PlacePrediction { placeId: string; label: string }
+export interface PlaceDetails { latitude: number; longitude: number; label: string }
+interface Near { lat: number; lng: number }
+
+/** Cotonou : point de référence quand l'app ne connaît pas la position. */
+const DEFAULT_NEAR: Near = { lat: 6.3703, lng: 2.3912 };
+const TIMEOUT_MS = 6000;
+const CACHE_MS = 24 * 60 * 60 * 1000;
+const CACHE_MAX = 1000;
+const GOOGLE_RETRY_MS = 60 * 60 * 1000;
+
+const cache = new Map<string, { at: number; predictions: PlacePrediction[] }>();
+/** Google refuse tout sans facturation : inutile de le rappeler à chaque frappe. */
+let googlePausedUntil = 0;
+
+/** Google d'abord s'il est utilisable, sinon OpenStreetMap (Photon, gratuit). */
+export async function searchPlaces(input: string, near: Near = DEFAULT_NEAR): Promise<PlacePrediction[]> {
+  // Position arrondie à ~10 km : assez pour favoriser les lieux proches,
+  // sans transmettre la position exacte de l'utilisateur.
+  const area = { lat: Number(near.lat.toFixed(1)), lng: Number(near.lng.toFixed(1)) };
+  const query = input.trim().replace(/\s+/g, " ").slice(0, 120);
+  const key = `${query.toLowerCase()}|${area.lat}|${area.lng}`;
+
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.predictions;
+
+  const predictions = (await searchGoogle(query, area)) ?? (await searchOpenStreetMap(query, area));
+
+  if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
+  cache.set(key, { at: Date.now(), predictions });
+  return predictions;
+}
+
+/** Rend null si Google n'est pas utilisable. */
+async function searchGoogle(input: string, near: Near): Promise<PlacePrediction[] | null> {
+  if (Date.now() < googlePausedUntil) return null;
+
+  const url = new URL("https://maps.googleapis.com/maps/api/place/autocomplete/json");
+  url.searchParams.set("input", input);
+  url.searchParams.set("key", env.GOOGLE_PLACES_API_KEY);
+  url.searchParams.set("language", "fr");
+  url.searchParams.set("location", `${near.lat},${near.lng}`);
+  url.searchParams.set("radius", "50000");
+
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const data = (await res.json()) as {
+      predictions?: { place_id: string; description: string }[];
+      status: string;
+      error_message?: string;
+    };
+    if (data.status === "OK" || data.status === "ZERO_RESULTS") {
+      return (data.predictions ?? []).map((p) => ({ placeId: p.place_id, label: p.description }));
+    }
+    console.error(`[places] Google a répondu ${data.status}: ${data.error_message ?? "pas de détail fourni"}`);
+  } catch (error) {
+    console.error("[places] Google injoignable:", error instanceof Error ? error.message : "erreur inconnue");
+  }
+  googlePausedUntil = Date.now() + GOOGLE_RETRY_MS;
+  return null;
+}
+
+interface PhotonFeature {
+  geometry: { coordinates: [number, number] };
+  properties: Partial<Record<"name" | "housenumber" | "street" | "district" | "city" | "country", string>>;
+}
+
+async function searchOpenStreetMap(input: string, near: Near): Promise<PlacePrediction[]> {
+  const url = new URL("https://photon.komoot.io/api/");
+  url.searchParams.set("q", input);
+  url.searchParams.set("lang", "fr");
+  url.searchParams.set("limit", "8");
+  url.searchParams.set("lat", String(near.lat));
+  url.searchParams.set("lon", String(near.lng));
+  url.searchParams.set("zoom", "11");
+  url.searchParams.set("location_bias_scale", "0.3");
+
+  const call = () =>
+    fetch(url, { headers: { "User-Agent": "actio-backend" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+
+  let res = await call();
+  // Le service refuse les demandes trop rapprochées : une seconde chance suffit souvent.
+  if (res.status === 429 || res.status === 503) {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    res = await call();
+  }
+  if (!res.ok) throw new Error(`Photon a répondu ${res.status}`);
+
+  const { features } = (await res.json()) as { features: PhotonFeature[] };
+  const seen = new Set<string>();
+  const predictions: PlacePrediction[] = [];
+  for (const { geometry, properties: p } of features) {
+    const street = [p.housenumber, p.street].filter(Boolean).join(" ");
+    const label = [...new Set([p.name, street, p.district, p.city, p.country].filter(Boolean))].join(", ");
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    const [lng, lat] = geometry.coordinates;
+    // Les coordonnées sont déjà connues : l'identifiant les porte, sans second appel.
+    predictions.push({ placeId: `osm:${lat},${lng}:${label}`, label });
+  }
+  return predictions;
+}
+
+/** Rend null si le lieu est introuvable. */
+export async function getPlaceDetails(placeId: string): Promise<PlaceDetails | null> {
+  const osm = /^osm:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?):(.+)$/.exec(placeId);
+  if (osm) return { latitude: Number(osm[1]), longitude: Number(osm[2]), label: osm[3]! };
+
+  const url = new URL("https://maps.googleapis.com/maps/api/place/details/json");
+  url.searchParams.set("place_id", placeId);
+  url.searchParams.set("fields", "geometry,formatted_address,name");
+  url.searchParams.set("language", "fr");
+  url.searchParams.set("key", env.GOOGLE_PLACES_API_KEY);
+
+  const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const data = (await res.json()) as {
+    result?: { geometry?: { location?: { lat: number; lng: number } }; formatted_address?: string; name?: string };
+    status: string;
+    error_message?: string;
+  };
+  const location = data.result?.geometry?.location;
+  if (data.status !== "OK" || !location) {
+    console.error(`[places] Google a répondu ${data.status}: ${data.error_message ?? "pas de détail fourni"}`);
+    return null;
+  }
+  return {
+    latitude: location.lat,
+    longitude: location.lng,
+    label: [data.result?.name, data.result?.formatted_address].filter(Boolean).join(", "),
+  };
+}
