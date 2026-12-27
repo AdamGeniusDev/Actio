@@ -116,7 +116,7 @@ async function searchGeoapify(input: string, lang: PlaceLanguage, near?: Near): 
     // proches : on la complète par une recherche limitée aux lieux publics.
     const [general, venues] = await Promise.all([search(), search("amenity")]);
     const byLabel = new Map<string, PlacePrediction>();
-    for (const place of rankPlaces(general, venues)) {
+    for (const place of rankPlaces(input, general, venues, near !== undefined)) {
       const parts = [place.address_line1, place.address_line2].filter(Boolean).join(", ") || place.formatted;
       const label = [...new Set(parts?.split(", "))].join(", ");
       if (label && !byLabel.has(label)) byLabel.set(label, toPrediction(place.lat, place.lon, label));
@@ -128,20 +128,32 @@ async function searchGeoapify(input: string, lang: PlaceLanguage, near?: Near): 
   }
 }
 
-/** Grandes villes, puis adresses et lieux proches, puis le reste du plus proche au plus loin. */
-function rankPlaces(general: GeoapifyPlace[], venues: GeoapifyPlace[]): GeoapifyPlace[] {
+/** Sans accents, majuscules ni ponctuation : « Grand'Place » vaut « grand place ». */
+function simplify(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+/** Grandes villes, puis lieux proches, puis le reste ; un nom identique à la recherche passe devant. */
+function rankPlaces(input: string, general: GeoapifyPlace[], venues: GeoapifyPlace[], hasPosition: boolean): GeoapifyPlace[] {
+  const wanted = simplify(input);
   const importance = (p: GeoapifyPlace) => p.rank?.importance ?? 0;
   const distance = (p: GeoapifyPlace) => p.distance ?? 0;
   const isFamous = (p: GeoapifyPlace) => importance(p) >= FAMOUS_IMPORTANCE;
   const isNearby = (p: GeoapifyPlace) => distance(p) <= NEARBY_METERS;
+  const score = (p: GeoapifyPlace) => {
+    const name = simplify(p.address_line1 ?? "");
+    return importance(p) + (name === wanted ? 2 : name.startsWith(wanted) ? 0.2 : 0);
+  };
+  // À 1000 km et plus, l'éloignement pèse autant que la notoriété maximale.
+  const farScore = (p: GeoapifyPlace) => score(p) - Math.min(distance(p) / 1_000_000, 1);
 
   const others = general.filter((p) => !isFamous(p));
-  const byImportance = [...venues].sort((a, b) => importance(b) - importance(a));
+  // Une rue peut remplir la liste avec tous ses numéros : on en garde deux.
+  const addresses = others.filter(isNearby).slice(0, hasPosition ? 2 : undefined);
   return [
     ...general.filter(isFamous),
-    ...others.filter(isNearby).slice(0, 2),
-    ...byImportance.filter(isNearby),
-    ...[...others, ...venues].filter((p) => !isNearby(p)).sort((a, b) => distance(a) - distance(b)),
+    ...[...addresses, ...venues.filter(isNearby)].sort((a, b) => score(b) - score(a)),
+    ...[...others, ...venues].filter((p) => !isNearby(p)).sort((a, b) => farScore(b) - farScore(a)),
   ];
 }
 
