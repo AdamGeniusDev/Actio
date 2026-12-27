@@ -28,9 +28,13 @@ export async function searchPlaces(input: string, near?: Near, lang: PlaceLangua
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.predictions;
 
-  const predictions = (await searchGoogle(query, lang, area))
-    ?? (await searchGeoapify(query, lang, area))
-    ?? (await searchPhoton(query, lang, area));
+  let predictions = (await searchGoogle(query, lang, area)) ?? (await searchGeoapify(query, lang, area));
+  if (predictions === null) {
+    predictions = await searchPhoton(query, lang, area);
+  } else if (predictions.length === 0) {
+    // Photon comprend mieux les mots incomplets (« gare du n »).
+    predictions = await searchPhoton(query, lang, area).catch(() => []);
+  }
 
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
   cache.set(key, { at: Date.now(), predictions });
@@ -73,34 +77,72 @@ function toPrediction(lat: number, lng: number, label: string): PlacePrediction 
   return { placeId: `osm:${lat},${lng}:${label}`, label };
 }
 
+interface GeoapifyPlace {
+  lat: number;
+  lon: number;
+  address_line1?: string;
+  address_line2?: string;
+  formatted?: string;
+  /** Mètres jusqu'à la position donnée. */
+  distance?: number;
+  rank?: { importance?: number };
+}
+
+const NEARBY_METERS = 50_000;
+/** Au-delà, le lieu est assez connu (grande ville) pour passer avant les lieux proches. */
+const FAMOUS_IMPORTANCE = 0.6;
+
 /** Rend null si aucune clé n'est configurée ou si le service échoue. */
 async function searchGeoapify(input: string, lang: PlaceLanguage, near?: Near): Promise<PlacePrediction[] | null> {
-  if (!env.GEOAPIFY_API_KEY) return null;
+  const apiKey = env.GEOAPIFY_API_KEY;
+  if (!apiKey) return null;
 
-  const url = new URL("https://api.geoapify.com/v1/geocode/autocomplete");
-  url.searchParams.set("text", input);
-  url.searchParams.set("format", "json");
-  url.searchParams.set("lang", lang);
-  url.searchParams.set("limit", "8");
-  if (near) url.searchParams.set("bias", `proximity:${near.lng},${near.lat}`);
-  url.searchParams.set("apiKey", env.GEOAPIFY_API_KEY);
-
-  try {
+  const search = async (type?: "amenity"): Promise<GeoapifyPlace[]> => {
+    const url = new URL("https://api.geoapify.com/v1/geocode/autocomplete");
+    url.searchParams.set("text", input);
+    url.searchParams.set("format", "json");
+    url.searchParams.set("lang", lang);
+    url.searchParams.set("limit", "8");
+    if (type) url.searchParams.set("type", type);
+    if (near) url.searchParams.set("bias", `proximity:${near.lng},${near.lat}`);
+    url.searchParams.set("apiKey", apiKey);
     const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok) throw new Error(`réponse ${res.status}`);
-    const { results } = (await res.json()) as {
-      results: { lat: number; lon: number; address_line1?: string; address_line2?: string; formatted?: string }[];
-    };
+    return ((await res.json()) as { results?: GeoapifyPlace[] }).results ?? [];
+  };
+
+  try {
+    // La recherche générale trouve villes et adresses mais rate les commerces
+    // proches : on la complète par une recherche limitée aux lieux publics.
+    const [general, venues] = await Promise.all([search(), search("amenity")]);
     const byLabel = new Map<string, PlacePrediction>();
-    for (const r of results) {
-      const label = [r.address_line1, r.address_line2].filter(Boolean).join(", ") || r.formatted;
-      if (label && !byLabel.has(label)) byLabel.set(label, toPrediction(r.lat, r.lon, label));
+    for (const place of rankPlaces(general, venues)) {
+      const parts = [place.address_line1, place.address_line2].filter(Boolean).join(", ") || place.formatted;
+      const label = [...new Set(parts?.split(", "))].join(", ");
+      if (label && !byLabel.has(label)) byLabel.set(label, toPrediction(place.lat, place.lon, label));
     }
-    return [...byLabel.values()];
+    return [...byLabel.values()].slice(0, 8);
   } catch (error) {
     console.error("[places] Geoapify indisponible:", error instanceof Error ? error.message : "erreur inconnue");
     return null;
   }
+}
+
+/** Grandes villes, puis adresses et lieux proches, puis le reste du plus proche au plus loin. */
+function rankPlaces(general: GeoapifyPlace[], venues: GeoapifyPlace[]): GeoapifyPlace[] {
+  const importance = (p: GeoapifyPlace) => p.rank?.importance ?? 0;
+  const distance = (p: GeoapifyPlace) => p.distance ?? 0;
+  const isFamous = (p: GeoapifyPlace) => importance(p) >= FAMOUS_IMPORTANCE;
+  const isNearby = (p: GeoapifyPlace) => distance(p) <= NEARBY_METERS;
+
+  const others = general.filter((p) => !isFamous(p));
+  const byImportance = [...venues].sort((a, b) => importance(b) - importance(a));
+  return [
+    ...general.filter(isFamous),
+    ...others.filter(isNearby).slice(0, 2),
+    ...byImportance.filter(isNearby),
+    ...[...others, ...venues].filter((p) => !isNearby(p)).sort((a, b) => distance(a) - distance(b)),
+  ];
 }
 
 interface PhotonFeature {
