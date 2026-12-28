@@ -11,7 +11,7 @@ export const SubscriptionStatusSchema = z.object({
   currentPeriodEnd: z.iso.datetime().nullable(),
 });
 
-// Choisit Moneroo (Afrique) ou LemonSqueezy (reste du monde) selon countryCode.
+// Choisit Moneroo (Afrique) ou Paddle (reste du monde) selon countryCode.
 export const createCheckout = createRoute({
   tags,
   method: "post",
@@ -22,7 +22,7 @@ export const createCheckout = createRoute({
       z.object({
         returnUrl: z.url().describe("URL/deep-link vers laquelle rediriger après paiement"),
         countryCode: z.string().length(2).optional(), // heuristique de routage, pas une donnée de sécurité
-        billingPeriod: z.enum(["monthly", "yearly"]).default("monthly"), // LemonSqueezy uniquement
+        billingPeriod: z.enum(["monthly", "yearly"]).default("monthly"),
       }),
       "URL de retour après paiement, et pays/période pour choisir le prestataire et le prix",
     ),
@@ -31,7 +31,8 @@ export const createCheckout = createRoute({
     [HttpStatusCodes.OK]: jsonContent(z.object({ checkoutUrl: z.url() }), "Lien de paiement créé"),
     [HttpStatusCodes.BAD_REQUEST]: jsonContent(errorSchema, "Erreur de validation"),
     [HttpStatusCodes.UNAUTHORIZED]: jsonContent(errorSchema, "Non authentifié"),
-    [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(errorSchema, "Erreur Moneroo ou interne"),
+    [HttpStatusCodes.CONFLICT]: jsonContent(errorSchema, "Déjà abonné"),
+    [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(errorSchema, "Erreur du prestataire ou interne"),
   },
 });
 
@@ -63,14 +64,14 @@ export const monerooWebhook = createRoute({
   },
 });
 
-// PUBLIC : même principe, signature HMAC via X-Signature (cf. lib/lemonsqueezy.ts).
-export const lemonSqueezyWebhook = createRoute({
+// PUBLIC : même principe, signature HMAC via Paddle-Signature (cf. lib/paddle.ts).
+export const paddleWebhook = createRoute({
   tags,
   method: "post",
-  path: "/subscriptions/webhook/lemonsqueezy",
-  summary: "Webhook LemonSqueezy (événements d'abonnement)",
+  path: "/subscriptions/webhook/paddle",
+  summary: "Webhook Paddle (événements d'abonnement)",
   request: {
-    body: jsonContentRequired(z.record(z.string(), z.unknown()), "Payload brut envoyé par LemonSqueezy"),
+    body: jsonContentRequired(z.record(z.string(), z.unknown()), "Payload brut envoyé par Paddle"),
   },
   responses: {
     [HttpStatusCodes.OK]: jsonContent(z.object({ received: z.boolean() }), "Événement traité"),
@@ -82,4 +83,4 @@ export const lemonSqueezyWebhook = createRoute({
 export type CreateCheckout = typeof createCheckout;
 export type GetStatus = typeof getStatus;
 export type MonerooWebhook = typeof monerooWebhook;
-export type LemonSqueezyWebhook = typeof lemonSqueezyWebhook;
+export type PaddleWebhook = typeof paddleWebhook;

@@ -1,8 +1,14 @@
-import { Hono } from "hono";
+import { createRouter } from "@/lib/create-app";
 import { getPlaceDetails, searchPlaces } from "@/lib/places";
+import { rateLimit } from "@/lib/rate-limit";
+import { authMiddleware } from "@/middlewares/auth.middlewares";
 
 // Recherche de lieux côté serveur : la clé Google ne quitte jamais le serveur.
-const placesRouter = new Hono();
+const placesRouter = createRouter();
+placesRouter.use("/places/*", authMiddleware);
+// Une recherche part à chaque pause de frappe : large pour un humain, mais borne
+// la consommation des crédits.
+placesRouter.use("/places/*", rateLimit({ max: 200, windowMs: 10 * 60 * 1000 }));
 
 placesRouter.get("/places/autocomplete", async (c) => {
   const input = c.req.query("input")?.trim() ?? "";

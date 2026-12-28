@@ -77,7 +77,7 @@ export const pendingNotifications = pgTable("pending_notifications", {
   index("pending_notifications_user_idx").on(table.userId),
 ]);
 
-// Statut uniquement — aucune donnée de paiement, Moneroo/LemonSqueezy gèrent ça.
+// Statut uniquement — aucune donnée de paiement, Moneroo et Paddle gèrent ça.
 export const subscriptions = pgTable("subscriptions", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: text("user_id").notNull().unique().references(() => user.id, { onDelete: "cascade" }),

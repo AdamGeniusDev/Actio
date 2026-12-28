@@ -17,7 +17,12 @@ export function createRouter() {
 export function createApp() {
   const app = createRouter();
 
-  app.use(secureHeaders());
+  app.use(secureHeaders({
+    // La page de paiement Paddle ouvre des fenêtres (PayPal, 3-D Secure) et
+    // Paddle vérifie le domaine d'où elle vient.
+    crossOriginOpenerPolicy: "same-origin-allow-popups",
+    referrerPolicy: "strict-origin-when-cross-origin",
+  }));
 
   // Sans ça, n'importe quel POST peut envoyer un corps arbitrairement gros
   // (coût OpenRouter, mémoire). 5 Mo couvre largement un enregistrement

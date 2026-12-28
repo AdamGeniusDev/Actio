@@ -15,7 +15,8 @@ const publicRouter = createRouter()
 
 // Routes protégées — l'utilisateur de l'app envoie/consulte des invitations.
 const protectedRouter = createRouter();
-protectedRouter.use(authMiddleware);
+protectedRouter.use("/garants/invite", authMiddleware);
+protectedRouter.use("/garants/status", authMiddleware);
 protectedRouter
   .openapi(inviteGarant,      inviteGarantHandler)
   .openapi(getGarantStatus,   getGarantStatusHandler);

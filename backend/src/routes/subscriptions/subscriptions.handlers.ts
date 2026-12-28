@@ -1,13 +1,13 @@
 import * as HttpStatusCodes from "stoker/http-status-codes";
 
-import { createLemonSqueezyCheckout, verifyLemonSqueezySignature } from "@/lib/lemonsqueezy";
 import { errorJsonMessage } from "@/lib/json-message";
 import { initiateProCheckout, verifyMonerooSignature } from "@/lib/moneroo";
+import { createPaddleCheckout, getPaddleSubscription, verifyPaddleSignature, type PaddleSubscription } from "@/lib/paddle";
 import { resolvePaymentProvider } from "@/lib/region";
 import type { AppRouteHandler } from "@/lib/types";
 import env from "@/lib/env";
 import queries from "./subscriptions.queries";
-import type { CreateCheckout, GetStatus, LemonSqueezyWebhook, MonerooWebhook } from "./subscriptions.routes";
+import type { CreateCheckout, GetStatus, MonerooWebhook, PaddleWebhook } from "./subscriptions.routes";
 
 // Montants XOF (FCFA) — synchronisés avec les prix affichés dans le pricing screen.
 const MONEROO_AMOUNTS: Record<"monthly" | "yearly", number> = {
@@ -20,9 +20,15 @@ export const createCheckoutHandler: AppRouteHandler<CreateCheckout> = async (c) 
   const user = c.var.user;
   const provider = resolvePaymentProvider(countryCode);
 
+  // Évite de faire payer deux fois.
+  const current = await queries.getOwnSubscription(user.id);
+  if (current.success && current.data?.isPro) {
+    return errorJsonMessage(c, { status: HttpStatusCodes.CONFLICT, message: "Vous avez déjà l'offre Pro." });
+  }
+
   try {
-    if (provider === "lemonsqueezy") {
-      const { checkoutUrl } = await createLemonSqueezyCheckout({
+    if (provider === "paddle") {
+      const checkoutUrl = await createPaddleCheckout({
         userId: user.id,
         email: user.email,
         returnUrl,
@@ -36,9 +42,9 @@ export const createCheckoutHandler: AppRouteHandler<CreateCheckout> = async (c) 
     const lastName = rest.join(" ") || firstName;
 
     // Moneroo exige une URL de retour HTTPS — le deep link natif (actio://) est rejeté.
-    // On passe par notre propre endpoint /subscriptions/callback qui redirige vers le
+    // On passe par notre propre endpoint /api/subscriptions/callback qui redirige vers le
     // deep link après paiement.
-    const monerooReturnUrl = `${env.PUBLIC_BASE_URL}/subscriptions/callback?returnUrl=${encodeURIComponent(returnUrl)}`;
+    const monerooReturnUrl = `${env.PUBLIC_BASE_URL}/api/subscriptions/callback?returnUrl=${encodeURIComponent(returnUrl)}`;
 
     const { checkoutUrl } = await initiateProCheckout({
       userId:   user.id,
@@ -128,56 +134,61 @@ export const monerooWebhookHandler: AppRouteHandler<MonerooWebhook> = async (c) 
   return c.json({ received: true }, HttpStatusCodes.OK);
 };
 
-// Basé sur le statut réel de la Subscription, pas le nom de l'événement —
-// un renouvellement redéclenche "subscription_updated", jamais "_created".
-const LEMONSQUEEZY_GRANTING_STATUSES = new Set(["active", "on_trial"]);
-const LEMONSQUEEZY_REVOKING_EVENTS = new Set(["subscription_expired", "subscription_cancelled"]);
+// past_due : paiement échoué, Paddle relance le client. Il garde l'accès entre-temps.
+const PADDLE_GRANTING_STATUSES = new Set(["active", "trialing", "past_due"]);
 
-export const lemonSqueezyWebhookHandler: AppRouteHandler<LemonSqueezyWebhook> = async (c) => {
+export const paddleWebhookHandler: AppRouteHandler<PaddleWebhook> = async (c) => {
   const rawBody = await c.req.text();
-  const signature = c.req.header("x-signature");
-
-  if (!verifyLemonSqueezySignature(rawBody, signature)) {
-    c.var.logger.warn("Webhook LemonSqueezy reçu avec une signature invalide — ignoré.");
+  if (!verifyPaddleSignature(rawBody, c.req.header("paddle-signature"))) {
+    c.var.logger.warn("Webhook Paddle reçu avec une signature invalide — ignoré.");
     return errorJsonMessage(c, { status: HttpStatusCodes.FORBIDDEN, message: "Signature invalide" });
   }
 
-  let payload: {
-    meta?: { event_name?: string; custom_data?: { user_id?: string } };
-    data?: { id?: string; attributes?: { status?: string; renews_at?: string; ends_at?: string | null } };
+  const received = () => c.json({ received: true }, HttpStatusCodes.OK);
+  // Une réponse 500 fait renvoyer l'événement par Paddle un peu plus tard.
+  const retryLater = (reason: string) => {
+    c.var.logger.error(`Webhook Paddle à renvoyer: ${reason}`);
+    return errorJsonMessage(c, { status: HttpStatusCodes.INTERNAL_SERVER_ERROR, message: "Erreur interne" });
   };
+
+  const event = JSON.parse(rawBody) as { event_type?: string; data?: { id?: string } };
+  if (!event.event_type?.startsWith("subscription.") || !event.data?.id) return received();
+
+  let subscription: PaddleSubscription;
   try {
-    payload = JSON.parse(rawBody);
-  } catch {
-    return errorJsonMessage(c, { status: HttpStatusCodes.INTERNAL_SERVER_ERROR, message: "JSON invalide" });
+    subscription = await getPaddleSubscription(event.data.id);
+  } catch (error) {
+    return retryLater(String(error));
   }
 
-  const eventName = payload.meta?.event_name;
-  const userId = payload.meta?.custom_data?.user_id;
-  const subscription = payload.data;
-
-  if (!eventName || !userId || !subscription) {
-    c.var.logger.warn(`Webhook LemonSqueezy sans event/custom_data.user_id exploitable — ignoré (event=${eventName})`);
-    return c.json({ received: true }, HttpStatusCodes.OK);
+  const userId = subscription.custom_data?.user_id;
+  if (!userId) {
+    c.var.logger.warn(`Abonnement Paddle ${subscription.id} sans user_id — ignoré.`);
+    return received();
   }
-
   const exists = await queries.userExists(userId);
-  if (!exists.success || !exists.data) {
-    c.var.logger.warn(`Webhook LemonSqueezy référence un userId inconnu: ${userId}`);
-    return c.json({ received: true }, HttpStatusCodes.OK);
+  if (!exists.success) return retryLater(exists.error.message);
+  if (!exists.data) {
+    c.var.logger.warn(`Webhook Paddle référence un userId inconnu: ${userId}`);
+    return received();
   }
 
-  if (LEMONSQUEEZY_REVOKING_EVENTS.has(eventName)) {
-    await queries.upsertSubscriptionStatus({ userId, isPro: false, provider: "lemonsqueezy" });
-  } else {
-    await queries.upsertSubscriptionStatus({
-      userId,
-      isPro: LEMONSQUEEZY_GRANTING_STATUSES.has(subscription.attributes?.status ?? ""),
-      provider: "lemonsqueezy",
-      providerSubscriptionId: subscription.id,
-      currentPeriodEnd: subscription.attributes?.renews_at ? new Date(subscription.attributes.renews_at) : undefined,
-    });
+  const isPro = PADDLE_GRANTING_STATUSES.has(subscription.status);
+  if (!isPro) {
+    // La fin d'un ancien abonnement ne doit pas couper celui qui l'a remplacé.
+    const current = await queries.getOwnSubscription(userId);
+    if (!current.success) return retryLater(current.error.message);
+    if (current.data && current.data.providerSubscriptionId !== subscription.id) return received();
   }
 
-  return c.json({ received: true }, HttpStatusCodes.OK);
+  const saved = await queries.upsertSubscriptionStatus({
+    userId,
+    isPro,
+    provider: "paddle",
+    providerSubscriptionId: subscription.id,
+    currentPeriodEnd: subscription.current_billing_period
+      ? new Date(subscription.current_billing_period.ends_at)
+      : undefined,
+  });
+  return saved.success ? received() : retryLater(saved.error.message);
 };

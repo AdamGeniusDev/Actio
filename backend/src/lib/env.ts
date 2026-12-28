@@ -25,13 +25,12 @@ const envSchema = z.object({
   MONEROO_API_KEY: z.string().min(1),
   MONEROO_WEBHOOK_SECRET: z.string().min(1),
 
-  // LemonSqueezy (Europe/Amérique) — optionnel, retombe sur Moneroo si absent.
-  LEMONSQUEEZY_API_KEY: z.string().optional(),
-  LEMONSQUEEZY_STORE_ID: z.string().optional(),
-  LEMONSQUEEZY_PRODUCT_ID: z.string().optional(),
-  LEMONSQUEEZY_VARIANT_ID_MONTHLY: z.string().optional(),
-  LEMONSQUEEZY_VARIANT_ID_YEARLY: z.string().optional(),
-  LEMONSQUEEZY_WEBHOOK_SECRET: z.string().optional(),
+  // Paddle (Europe et reste du monde). Clé « pdl_sdbx_ » : compte de test.
+  PADDLE_API_KEY: z.string().optional(),
+  PADDLE_CLIENT_TOKEN: z.string().optional(), // public, utilisé par la page de paiement
+  PADDLE_PRICE_ID_MONTHLY: z.string().optional(),
+  PADDLE_PRICE_ID_YEARLY: z.string().optional(),
+  PADDLE_WEBHOOK_SECRET: z.string().optional(),
 
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().optional(),

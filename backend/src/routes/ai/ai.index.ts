@@ -7,8 +7,8 @@ import { parseTask, parseTaskAudio, transcribeAudio } from "./ai.routes";
 const aiRouter = createRouter().basePath("/");
 
 // Rate-limité : même gratuit, un quota OpenRouter peut être épuisé en boucle.
-aiRouter.use(authMiddleware);
-aiRouter.use(rateLimit({ max: 20, windowMs: 10 * 60 * 1000 }));
+aiRouter.use("/ai/*", authMiddleware);
+aiRouter.use("/ai/*", rateLimit({ max: 20, windowMs: 10 * 60 * 1000 }));
 
 aiRouter
   .openapi(parseTask,        parseTaskHandler)

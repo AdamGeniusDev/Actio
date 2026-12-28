@@ -22,12 +22,12 @@ async function getOwnSubscription(userId: string): Promise<QueryResult<Subscript
 }
 
 // Appelé uniquement depuis le handler de webhook, après vérification de la
-// signature Moneroo — jamais depuis une route accessible au client mobile.
+// signature du prestataire — jamais depuis une route accessible au client mobile.
 // Upsert : un utilisateur a au plus une ligne d'abonnement.
 async function upsertSubscriptionStatus(values: {
   userId: string;
   isPro: boolean;
-  provider: "moneroo" | "lemonsqueezy";
+  provider: "moneroo" | "paddle";
   providerSubscriptionId?: string;
   currentPeriodEnd?: Date;
 }): Promise<QueryResult<Subscription>> {

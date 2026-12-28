@@ -17,11 +17,13 @@ import {
 // Toutes les routes de ce fichier nécessitent une session valide — aucune
 // alerte ne peut être créée/lue/modifiée sans être authentifié.
 const notificationsRouter = createRouter().basePath("/");
-notificationsRouter.use(authMiddleware);
+// « /notifications/* » couvre aussi « /notifications ». Sans chemin, ces
+// protections s'appliqueraient aux routes de tous les routeurs suivants.
+notificationsRouter.use("/notifications/*", authMiddleware);
 // SECURITY: garantContact n'est pas vérifié comme appartenant à
 // l'utilisateur — sans limite, un compte pourrait spammer un contact
 // arbitraire via ce serveur.
-notificationsRouter.use(rateLimit({ max: 30, windowMs: 10 * 60 * 1000 }));
+notificationsRouter.use("/notifications/*", rateLimit({ max: 30, windowMs: 10 * 60 * 1000 }));
 
 notificationsRouter
   .openapi(createNotification, createNotificationHandler)

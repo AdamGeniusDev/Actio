@@ -4,9 +4,9 @@ import type { AppBindings } from "./types";
 
 // Fixed window en mémoire, par utilisateur. SECURITY NOTE: pas partagé entre
 // instances — remplacer par Redis si tu scales horizontalement.
-const hits = new Map<string, { count: number; resetAt: number }>();
-
 export function rateLimit(options: { max: number; windowMs: number }) {
+  // Un compteur par limite : chercher un lieu ne doit pas bloquer l'assistant IA.
+  const hits = new Map<string, { count: number; resetAt: number }>();
   return createMiddleware<AppBindings>(async (c, next) => {
     const key = c.var.user?.id ?? c.req.header("x-forwarded-for") ?? "anonymous";
     const now = Date.now();
