@@ -11,8 +11,8 @@ import type { CreateCheckout, GetStatus, LemonSqueezyWebhook, MonerooWebhook } f
 
 // Montants XOF (FCFA) — synchronisés avec les prix affichés dans le pricing screen.
 const MONEROO_AMOUNTS: Record<"monthly" | "yearly", number> = {
-  monthly: 2_000,
-  yearly:  19_900,
+  monthly: 1_000,
+  yearly:  9_900,
 };
 
 export const createCheckoutHandler: AppRouteHandler<CreateCheckout> = async (c) => {
