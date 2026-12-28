@@ -1,13 +1,18 @@
+import { z } from "zod";
+
 import { TASK_PARSING_SYSTEM_PROMPT } from "@/constants/llm";
 import env from "./env";
 
-export interface ParsedTask {
-  title: string;
-  iconType: "call" | "message" | "document" | "payment" | "event" | "checklist" | "goal";
-  category: "work" | "personal" | "health";
-  priority: "low" | "medium" | "high" | "critical";
-  scheduledAt: string;
-}
+const parsedTaskSchema = z.object({
+  // Les tirets insécables du modèle manquent dans les polices de l'app.
+  title: z.string().trim().min(1).transform((title) => title.replace(/[\u2010\u2011]/g, "-")),
+  iconType: z.enum(["call", "message", "document", "payment", "event", "checklist", "goal"]),
+  category: z.enum(["work", "personal", "health"]),
+  priority: z.enum(["low", "medium", "high", "critical"]),
+  scheduledAt: z.string().refine((date) => !Number.isNaN(Date.parse(date)), "date illisible"),
+});
+
+export type ParsedTask = z.infer<typeof parsedTaskSchema>;
 
 // tool_choice forcé sur cet outil garantit un JSON conforme au schéma.
 const PARSE_TASK_TOOL = {
@@ -33,19 +38,51 @@ const PARSE_TASK_TOOL = {
 // gpt-oss-120b : remplaçant conseillé par Groq pour llama-3.3-70b-versatile, retiré
 // le 16/08/2026. Prochains retraits : https://console.groq.com/docs/deprecations
 // API compatible OpenAI → même structure que l'appel OpenRouter.
-const GROQ_LLM_MODEL = "openai/gpt-oss-120b";
+// Le second prend le relais si le premier échoue : chaque modèle a sa propre
+// limite par minute, partagée par tous les utilisateurs (10 demandes en gratuit).
+const GROQ_LLM_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
+const LLM_TIMEOUT_MS = 12_000;
+/** Attente maximale quand tous les modèles ont atteint leur limite. */
+const MAX_WAIT_MS = 10_000;
+
+class GroqError extends Error {
+  constructor(message: string, readonly retryAfterMs?: number) {
+    super(message);
+  }
+}
 
 type Message = { role: "system" | "user"; content: string };
 
 async function callGroqForTask(messages: Message[]): Promise<ParsedTask> {
+  const waits: number[] = [];
+  let lastError: unknown;
+  for (const model of GROQ_LLM_MODELS) {
+    try {
+      return await callGroqModel(model, messages);
+    } catch (error) {
+      lastError = error;
+      if (error instanceof GroqError && error.retryAfterMs !== undefined) waits.push(error.retryAfterMs);
+      console.error(`[ia] ${model} a échoué:`, error instanceof Error ? error.message : "erreur inconnue");
+    }
+  }
+
+  // Limites atteintes partout : on attend la première qui se libère, une seule fois.
+  const wait = Math.min(...waits);
+  if (waits.length < GROQ_LLM_MODELS.length || wait > MAX_WAIT_MS) throw lastError;
+  await new Promise((resolve) => setTimeout(resolve, wait + 300));
+  return callGroqModel(GROQ_LLM_MODELS[waits.indexOf(wait)]!, messages);
+}
+
+async function callGroqModel(model: string, messages: Message[]): Promise<ParsedTask> {
   const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: {
       "content-type": "application/json",
       authorization: `Bearer ${env.GROQ_API_KEY}`,
     },
+    signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
     body: JSON.stringify({
-      model: GROQ_LLM_MODEL,
+      model,
       // Ce modèle réfléchit avant de répondre, et sa réflexion compte dans la limite.
       max_tokens: 1024,
       reasoning_effort: "low",
@@ -57,7 +94,11 @@ async function callGroqForTask(messages: Message[]): Promise<ParsedTask> {
 
   if (!response.ok) {
     const body = await response.text();
-    throw new Error(`Groq LLM error (${response.status}): ${body}`);
+    const seconds = Number(response.headers.get("retry-after") ?? Number.NaN);
+    throw new GroqError(
+      `Groq LLM error (${response.status}): ${body}`,
+      response.status === 429 && Number.isFinite(seconds) ? seconds * 1000 : undefined,
+    );
   }
 
   const data = await response.json() as {
@@ -66,7 +107,7 @@ async function callGroqForTask(messages: Message[]): Promise<ParsedTask> {
   const toolCall = data.choices[0]?.message.tool_calls?.find((c) => c.function.name === "create_task");
   if (!toolCall) throw new Error("Groq LLM n'a renvoyé aucun appel d'outil exploitable");
 
-  return JSON.parse(toolCall.function.arguments) as ParsedTask;
+  return parsedTaskSchema.parse(JSON.parse(toolCall.function.arguments));
 }
 
 // Les modèles se trompent en calculant les jours de la semaine : on leur donne
@@ -82,19 +123,56 @@ function upcomingDays(now: string): string {
   }).join(", ");
 }
 
+const WEEKDAYS = /\b(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
+
+/**
+ * Une alarme déjà passée ne sonnerait jamais : on la reporte à la prochaine
+ * occurrence, une semaine plus tard si la demande cite un jour, sinon le lendemain.
+ */
+export function keepInFuture(scheduledAt: string, now: string, text: string): string {
+  const local = /^(\d{4}-\d{2}-\d{2})(T\d{2}:\d{2}.*)$/.exec(scheduledAt);
+  const nowMs = Date.parse(now);
+  if (!local || Number.isNaN(nowMs) || Date.parse(scheduledAt) > nowMs) return scheduledAt;
+
+  const step = WEEKDAYS.test(text) ? 7 : 1;
+  const day = new Date(`${local[1]}T12:00:00Z`);
+  // Borné : une date très ancienne serait une erreur du modèle, pas un rappel.
+  for (let i = 0; i < 400; i++) {
+    day.setUTCDate(day.getUTCDate() + step);
+    const next = `${day.toISOString().slice(0, 10)}${local[2]}`;
+    if (Date.parse(next) > nowMs) return next;
+  }
+  return scheduledAt;
+}
+
 // Stateless : rien n'est persisté avant/après l'appel.
 export async function parseTaskFromText(text: string, now: string): Promise<ParsedTask> {
-  return callGroqForTask([
+  const task = await callGroqForTask([
     { role: "system", content: TASK_PARSING_SYSTEM_PROMPT },
     { role: "user", content: `Heure actuelle : ${now}\nCalendrier : ${upcomingDays(now)}\nDemande de l'utilisateur : "${text}"` },
   ]);
+  return { ...task, scheduledAt: keepInFuture(task.scheduledAt, now, text) };
 }
 
 // ─── Groq Whisper — transcription audio → texte ──────────────────────────────
-// Whisper large-v3-turbo : meilleur ratio précision/vitesse, multilingue,
-// ~200x temps réel sur l'infra Groq. Free tier : 28 800 s/jour (~8h d'audio).
-const GROQ_WHISPER_MODEL = "whisper-large-v3-turbo";
+// large-v3 et non la version turbo : la turbo note toujours 0 en absence de
+// parole, et invente alors une phrase sans qu'on puisse le savoir.
+const GROQ_WHISPER_MODEL = "whisper-large-v3";
 
+interface WhisperSegment {
+  text: string;
+  /** Probabilité que le passage ne contienne aucune parole. */
+  no_speech_prob: number;
+  /** Confiance dans le texte : proche de 0 si sûr, très négatif sinon. */
+  avg_logprob: number;
+}
+
+/** Silence ou bruit de fond : pas de parole, ou un doute avec un texte peu sûr. */
+function isSpeech(segment: WhisperSegment): boolean {
+  return segment.no_speech_prob < 0.6 && !(segment.no_speech_prob > 0.2 && segment.avg_logprob < -0.4);
+}
+
+/** Rend un texte vide si personne n'a parlé. */
 export async function transcribeWithGroqWhisper(audioBase64: string, format: string): Promise<string> {
   const audioBuffer = Buffer.from(audioBase64, "base64");
   const audioBlob   = new Blob([audioBuffer], { type: `audio/${format}` });
@@ -102,8 +180,9 @@ export async function transcribeWithGroqWhisper(audioBase64: string, format: str
   const formData = new FormData();
   formData.append("file", audioBlob, `recording.${format}`);
   formData.append("model", GROQ_WHISPER_MODEL);
-  // response_format=text → corps de la réponse = texte brut (pas de JSON à parser)
-  formData.append("response_format", "text");
+  // Le détail par passage permet d'écarter les silences, que Whisper « transcrit »
+  // sinon par une phrase inventée (« Thank you. »).
+  formData.append("response_format", "verbose_json");
 
   const response = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
     method: "POST",
@@ -116,14 +195,22 @@ export async function transcribeWithGroqWhisper(audioBase64: string, format: str
     throw new Error(`Groq Whisper error (${response.status}): ${body}`);
   }
 
-  const transcription = (await response.text()).trim();
-  if (!transcription) throw new Error("Groq Whisper a renvoyé une transcription vide");
-  return transcription;
+  const { text, segments } = (await response.json()) as {
+    text: string;
+    segments?: WhisperSegment[];
+  };
+  if (!segments) return text.trim();
+  return segments
+    .filter(isSpeech)
+    .map((segment) => segment.text)
+    .join("")
+    .trim();
 }
 
 // Pipeline audio : 1) transcription Whisper → 2) parsing LLM identique au chemin texte.
 // Deux étapes séparées pour fiabilité (pas de modèle multimodal requis).
 export async function parseTaskFromAudio(audioBase64: string, format: string, now: string): Promise<ParsedTask> {
   const transcription = await transcribeWithGroqWhisper(audioBase64, format);
+  if (!transcription) throw new Error("aucune parole dans l'enregistrement");
   return parseTaskFromText(transcription, now);
 }
