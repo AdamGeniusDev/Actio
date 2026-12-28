@@ -46,17 +46,15 @@ services:
         sync: false
       - key: MONEROO_WEBHOOK_SECRET
         sync: false
-      - key: LEMONSQUEEZY_API_KEY
+      - key: PADDLE_API_KEY
         sync: false
-      - key: LEMONSQUEEZY_STORE_ID
+      - key: PADDLE_CLIENT_TOKEN
         sync: false
-      - key: LEMONSQUEEZY_PRODUCT_ID
+      - key: PADDLE_PRICE_ID_MONTHLY
         sync: false
-      - key: LEMONSQUEEZY_VARIANT_ID_MONTHLY
+      - key: PADDLE_PRICE_ID_YEARLY
         sync: false
-      - key: LEMONSQUEEZY_VARIANT_ID_YEARLY
-        sync: false
-      - key: LEMONSQUEEZY_WEBHOOK_SECRET
+      - key: PADDLE_WEBHOOK_SECRET
         sync: false
       - key: RESEND_API_KEY
         sync: false
