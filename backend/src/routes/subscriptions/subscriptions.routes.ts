@@ -36,6 +36,20 @@ export const createCheckout = createRoute({
   },
 });
 
+// Page Paddle : carte, factures, arrêt de l'abonnement.
+export const createPortal = createRoute({
+  tags,
+  method: "post",
+  path: "/subscriptions/portal",
+  summary: "Ouvrir la gestion de mon abonnement",
+  responses: {
+    [HttpStatusCodes.OK]: jsonContent(z.object({ url: z.url() }), "Lien personnel vers l'espace client"),
+    [HttpStatusCodes.UNAUTHORIZED]: jsonContent(errorSchema, "Non authentifié"),
+    [HttpStatusCodes.NOT_FOUND]: jsonContent(errorSchema, "Aucun abonnement à gérer"),
+    [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(errorSchema, "Erreur du prestataire ou interne"),
+  },
+});
+
 export const getStatus = createRoute({
   tags,
   method: "get",
@@ -81,6 +95,7 @@ export const paddleWebhook = createRoute({
 });
 
 export type CreateCheckout = typeof createCheckout;
+export type CreatePortal = typeof createPortal;
 export type GetStatus = typeof getStatus;
 export type MonerooWebhook = typeof monerooWebhook;
 export type PaddleWebhook = typeof paddleWebhook;

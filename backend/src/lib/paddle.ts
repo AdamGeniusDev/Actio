@@ -61,6 +61,7 @@ export async function createPaddleCheckout(params: {
 
 export interface PaddleSubscription {
   id: string;
+  customer_id: string;
   status: "active" | "trialing" | "past_due" | "paused" | "canceled";
   custom_data: { user_id?: string } | null;
   current_billing_period: { ends_at: string } | null;
@@ -69,6 +70,23 @@ export interface PaddleSubscription {
 /** État actuel : les webhooks peuvent arriver dans le désordre, l'API fait foi. */
 export function getPaddleSubscription(id: string): Promise<PaddleSubscription> {
   return callPaddle<PaddleSubscription>(`/subscriptions/${encodeURIComponent(id)}`);
+}
+
+/** Page Paddle où le client change de carte, télécharge ses factures ou arrête son abonnement. */
+export async function createPaddlePortalUrl(subscriptionId: string): Promise<string> {
+  const { customer_id } = await getPaddleSubscription(subscriptionId);
+  const session = await callPaddle<{ urls: { general: { overview: string } } }>(
+    `/customers/${encodeURIComponent(customer_id)}/portal-sessions`,
+    { subscription_ids: [subscriptionId] },
+  );
+  return session.urls.general.overview;
+}
+
+/** Arrêt immédiat, sans nouveau prélèvement. */
+export async function cancelPaddleSubscription(subscriptionId: string): Promise<void> {
+  const { status } = await getPaddleSubscription(subscriptionId);
+  if (status === "canceled") return;
+  await callPaddle(`/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, { effective_from: "immediately" });
 }
 
 /** En-tête « ts=…;h1=… » : HMAC-SHA256 de « ts:corps brut ». */

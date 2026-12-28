@@ -69,6 +69,8 @@ export const updateNotification = createRoute({
       z.object({
         scheduledAt: scheduledAtSchema.optional(),
         message: z.string().min(1).max(500).optional(),
+        garantContact: garantContactSchema.optional(),
+        channel: z.enum(["sms", "whatsapp", "email", "push"]).optional(),
       }),
       "Champs à mettre à jour",
     ),

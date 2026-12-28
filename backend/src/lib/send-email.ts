@@ -1,7 +1,7 @@
 import env from "./env";
 
-// API REST Resend, sans SDK. Si non configuré, logue et n'envoie rien
-// plutôt que de planter (cohérent avec requireEmailVerification: false).
+// API REST Resend, sans SDK. Échoue si non configuré : sinon l'app annoncerait
+// un e-mail qui n'est jamais parti.
 export default async function sendEmail(
   to: string,
   subject: string,
@@ -9,14 +9,12 @@ export default async function sendEmail(
   html?: string,
 ): Promise<void> {
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
-    console.warn(
-      `[send-email] Resend non configuré — email à ${to} ("${subject}") non envoyé. Renseigne RESEND_API_KEY et EMAIL_FROM dans .env.`,
-    );
-    return;
+    throw new Error("E-mail non envoyé : RESEND_API_KEY ou EMAIL_FROM manque.");
   }
 
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
+    signal: AbortSignal.timeout(10_000),
     headers: {
       "content-type": "application/json",
       authorization: `Bearer ${env.RESEND_API_KEY}`,

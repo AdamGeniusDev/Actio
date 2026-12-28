@@ -8,8 +8,7 @@
     "start": "bun run src/app.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:studio": "drizzle-kit studio",
-    "jobs:dispatcher": "bun run src/jobs/notification-dispatcher.ts"
+    "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
     "@hono/zod-openapi": "^1.2.1",

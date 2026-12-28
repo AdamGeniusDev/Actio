@@ -47,7 +47,7 @@ async function getOwnedNotification(id: string, userId: string): Promise<QueryRe
 async function updateNotification(
   id: string,
   userId: string,
-  patch: Partial<Pick<NewNotification, "scheduledAt" | "message">>,
+  patch: Partial<Pick<NewNotification, "scheduledAt" | "message" | "garantContact" | "channel" | "status" | "sentAt">>,
 ): Promise<QueryResult<Notification>> {
   const existing = await getOwnedNotification(id, userId);
   if (!existing.success) return existing;

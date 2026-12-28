@@ -32,6 +32,11 @@ const envSchema = z.object({
   PADDLE_PRICE_ID_YEARLY: z.string().optional(),
   PADDLE_WEBHOOK_SECRET: z.string().optional(),
 
+  // Affichés sur les pages légales. À remplir avant le lancement.
+  LEGAL_NAME: z.string().optional(),
+  LEGAL_ADDRESS: z.string().optional(),
+  SUPPORT_EMAIL: z.email().default("supportactio@gmail.com"),
+
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
 

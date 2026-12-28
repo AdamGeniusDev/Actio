@@ -15,7 +15,7 @@ export const inviteGarant = createRoute({
     body: jsonContentRequired(
       z.object({
         garantEmail: z.email(),
-        garantName:  z.string().min(1),
+        garantName:  z.string().trim().min(1).max(100),
       }),
       "Email et nom du garant à inviter",
     ),
@@ -47,29 +47,5 @@ export const getGarantStatus = createRoute({
   },
 });
 
-// GET /api/garants/consent/accept?token=xxx — public (le garant clique depuis son email)
-export const acceptConsent = createRoute({
-  tags,
-  method: "get",
-  path: "/garants/consent/accept",
-  request: { query: z.object({ token: z.string() }) },
-  responses: {
-    [HttpStatusCodes.OK]: { description: "Page HTML de confirmation" },
-  },
-});
-
-// GET /api/garants/consent/decline?token=xxx — public
-export const declineConsent = createRoute({
-  tags,
-  method: "get",
-  path: "/garants/consent/decline",
-  request: { query: z.object({ token: z.string() }) },
-  responses: {
-    [HttpStatusCodes.OK]: { description: "Page HTML de confirmation" },
-  },
-});
-
 export type InviteGarant    = typeof inviteGarant;
 export type GetGarantStatus = typeof getGarantStatus;
-export type AcceptConsent   = typeof acceptConsent;
-export type DeclineConsent  = typeof declineConsent;

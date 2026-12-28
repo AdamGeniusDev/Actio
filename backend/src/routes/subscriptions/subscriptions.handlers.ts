@@ -2,12 +2,12 @@ import * as HttpStatusCodes from "stoker/http-status-codes";
 
 import { errorJsonMessage } from "@/lib/json-message";
 import { initiateProCheckout, verifyMonerooSignature } from "@/lib/moneroo";
-import { createPaddleCheckout, getPaddleSubscription, verifyPaddleSignature, type PaddleSubscription } from "@/lib/paddle";
+import { createPaddleCheckout, createPaddlePortalUrl, getPaddleSubscription, verifyPaddleSignature, type PaddleSubscription } from "@/lib/paddle";
 import { resolvePaymentProvider } from "@/lib/region";
 import type { AppRouteHandler } from "@/lib/types";
 import env from "@/lib/env";
 import queries from "./subscriptions.queries";
-import type { CreateCheckout, GetStatus, MonerooWebhook, PaddleWebhook } from "./subscriptions.routes";
+import type { CreateCheckout, CreatePortal, GetStatus, MonerooWebhook, PaddleWebhook } from "./subscriptions.routes";
 
 // Montants XOF (FCFA) — synchronisés avec les prix affichés dans le pricing screen.
 const MONEROO_AMOUNTS: Record<"monthly" | "yearly", number> = {
@@ -61,6 +61,24 @@ export const createCheckoutHandler: AppRouteHandler<CreateCheckout> = async (c) 
     return errorJsonMessage(c, {
       status: HttpStatusCodes.INTERNAL_SERVER_ERROR,
       message: "Impossible de créer le paiement pour le moment, réessayez plus tard.",
+    });
+  }
+};
+
+export const createPortalHandler: AppRouteHandler<CreatePortal> = async (c) => {
+  const result = await queries.getOwnSubscription(c.var.user.id);
+  try {
+    if (!result.success) throw new Error(result.error.message);
+    const subscription = result.data;
+    if (subscription?.provider !== "paddle" || !subscription.providerSubscriptionId) {
+      return errorJsonMessage(c, { status: HttpStatusCodes.NOT_FOUND, message: "Aucun abonnement à gérer." });
+    }
+    return c.json({ url: await createPaddlePortalUrl(subscription.providerSubscriptionId) }, HttpStatusCodes.OK);
+  } catch (error) {
+    c.var.logger.error(`Échec de l'ouverture de l'espace client Paddle: ${error}`);
+    return errorJsonMessage(c, {
+      status: HttpStatusCodes.INTERNAL_SERVER_ERROR,
+      message: "La gestion de l'abonnement est indisponible, réessayez plus tard.",
     });
   }
 };

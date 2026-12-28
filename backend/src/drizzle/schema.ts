@@ -1,4 +1,4 @@
-import { boolean, index, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 // Forme imposée par l'adaptateur Drizzle de better-auth — ne pas renommer
@@ -105,8 +105,7 @@ export const garantInvites = pgTable("garant_invites", {
   respondedAt: timestamp("responded_at"),
   createdAt:   timestamp("created_at").notNull().defaultNow(),
 }, (table) => [
-  index("garant_invites_token_idx").on(table.token),
-  index("garant_invites_user_email_idx").on(table.userId, table.garantEmail),
+  uniqueIndex("garant_invites_user_email_idx").on(table.userId, table.garantEmail),
 ]);
 
 const schema = {

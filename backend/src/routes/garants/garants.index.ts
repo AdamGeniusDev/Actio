@@ -1,22 +1,26 @@
 import { createRouter } from "@/lib/create-app";
+import { rateLimit } from "@/lib/rate-limit";
 import { authMiddleware } from "@/middlewares/auth.middlewares";
 import {
-  inviteGarantHandler,
+  answerConsentHandler,
   getGarantStatusHandler,
-  acceptConsentHandler,
-  declineConsentHandler,
+  inviteGarantHandler,
+  showConsentHandler,
 } from "./garants.handlers";
-import { inviteGarant, getGarantStatus, acceptConsent, declineConsent } from "./garants.routes";
+import { getGarantStatus, inviteGarant } from "./garants.routes";
 
-// Routes publiques — le garant clique depuis son email, pas d'auth requise.
-const publicRouter = createRouter()
-  .openapi(acceptConsent,  acceptConsentHandler)
-  .openapi(declineConsent, declineConsentHandler);
+// Pages publiques : le garant arrive depuis son e-mail, sans compte.
+const publicRouter = createRouter();
+publicRouter.get("/garants/consent", showConsentHandler);
+publicRouter.post("/garants/consent/accept", answerConsentHandler("accepted"));
+publicRouter.post("/garants/consent/decline", answerConsentHandler("declined"));
 
 // Routes protégées — l'utilisateur de l'app envoie/consulte des invitations.
 const protectedRouter = createRouter();
 protectedRouter.use("/garants/invite", authMiddleware);
 protectedRouter.use("/garants/status", authMiddleware);
+// Chaque appel envoie un e-mail à une adresse choisie par l'utilisateur.
+protectedRouter.use("/garants/invite", rateLimit({ max: 10, windowMs: 60 * 60 * 1000 }));
 protectedRouter
   .openapi(inviteGarant,      inviteGarantHandler)
   .openapi(getGarantStatus,   getGarantStatusHandler);

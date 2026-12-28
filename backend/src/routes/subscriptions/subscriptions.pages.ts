@@ -1,4 +1,5 @@
 import env from "@/lib/env";
+import { escapeHtml, type Lang } from "@/lib/html";
 import { isPaddleSandbox } from "@/lib/paddle";
 
 /** Seule l'app peut être rouverte : une autre adresse servirait à piéger quelqu'un. */
@@ -11,11 +12,7 @@ function toScript(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-}
-
-function layout(lang: "fr" | "en", body: string): string {
+function layout(lang: Lang, body: string): string {
   return `<!doctype html>
 <html lang="${lang}">
 <head>
@@ -43,7 +40,7 @@ const TEXTS = {
  * Page de paiement. Sert aussi de « default payment link » dans Paddle : ses
  * e-mails l'ouvrent avec ?_ptxn=…, que Paddle.js prend en charge tout seul.
  */
-export function payPage(lang: "fr" | "en", txn: string | undefined, returnUrl: string | undefined): string {
+export function payPage(lang: Lang, txn: string | undefined, returnUrl: string | undefined): string {
   const text = TEXTS[lang];
   const successUrl = returnUrl
     ? `${new URL("/api/subscriptions/callback", env.PUBLIC_BASE_URL)}?${new URLSearchParams({ returnUrl })}`
@@ -87,7 +84,7 @@ if (!window.Paddle) {
 }
 
 /** Rouvre l'app après le paiement, avec un bouton si le téléphone bloque l'ouverture automatique. */
-export function returnPage(lang: "fr" | "en", appUrl: string): string {
+export function returnPage(lang: Lang, appUrl: string): string {
   const text = TEXTS[lang];
   return layout(lang, `<p>${text.done}</p>
 <a href="${escapeHtml(appUrl)}">${text.back}</a>

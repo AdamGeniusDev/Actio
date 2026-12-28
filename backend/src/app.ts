@@ -2,11 +2,14 @@ import { createApp, createRouter } from "@/lib/create-app";
 import configureOpenAPI from "@/lib/configure-openapi";
 import { auth } from "@/lib/auth";
 import env from "@/lib/env";
+import { startDispatcher } from "@/lib/alert-dispatcher";
+import accountRouter from "@/routes/account/account.index";
 import aiRouter from "@/routes/ai/ai.index";
 import notificationsRouter from "@/routes/notifications/notifications.index";
 import subscriptionsRouter from "@/routes/subscriptions/subscriptions.index";
 import garantsRouter from "@/routes/garants/garants.index";
 import placesRouter from "@/routes/places/places.index";
+import siteRouter from "@/routes/site/site.index";
 
 const app = createApp();
 
@@ -23,9 +26,13 @@ const apiRouter = createRouter()
   .route("/", aiRouter)
   .route("/", subscriptionsRouter)
   .route("/", garantsRouter)
-  .route("/", placesRouter);
+  .route("/", placesRouter)
+  .route("/", accountRouter);
 
 app.route("/api", apiRouter);
+app.route("/", siteRouter);
+
+startDispatcher();
 
 console.log(`🚀 Actio backend démarré sur le port ${env.PORT}`);
 console.log(`📚 Documentation interactive : ${env.PUBLIC_BASE_URL}/doc`);

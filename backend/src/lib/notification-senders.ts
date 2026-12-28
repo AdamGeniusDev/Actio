@@ -1,10 +1,10 @@
 // garantContact change de sens selon le canal : téléphone (sms/whatsapp),
 // email, ou Expo push token (push).
 
+import { emailBody } from "@/lib/html";
 import sendEmail from "@/lib/send-email";
 import { sendSmsViaTermii, sendWhatsappViaTermii } from "@/lib/termii";
 
-// Seul canal réellement implémenté : API push Expo, gratuite, sans compte tiers.
 async function sendPush(expoPushToken: string, message: string): Promise<void> {
   const response = await fetch("https://exp.host/--/api/v2/push/send", {
     method: "POST",
@@ -36,7 +36,8 @@ async function sendWhatsapp(phone: string, message: string): Promise<void> {
 }
 
 async function sendEmailAlert(email: string, message: string): Promise<void> {
-  await sendEmail(email, "Actio — Alerte Garant", message);
+  const { text, html } = emailBody("fr", { title: "Alerte de votre proche", lines: [message] });
+  await sendEmail(email, "Actio : une tâche n’est pas terminée", text, html);
 }
 
 export async function sendNotificationViaChannel(

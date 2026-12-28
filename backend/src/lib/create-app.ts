@@ -2,7 +2,8 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
-import { onError, serveEmojiFavicon } from "stoker/middlewares";
+import { HTTPException } from "hono/http-exception";
+import { serveEmojiFavicon } from "stoker/middlewares";
 import notFound from "stoker/middlewares/not-found";
 import { defaultHook } from "stoker/openapi";
 
@@ -44,7 +45,12 @@ export function createApp() {
   }
 
   app.notFound(notFound);
-  app.onError(onError);
+  // Le détail (requête SQL, adresses internes) reste dans les logs.
+  app.onError((error, c) => {
+    if (error instanceof HTTPException) return error.getResponse();
+    c.var.logger?.error(`Erreur non gérée: ${error}`);
+    return c.json({ message: "Erreur interne", status: 500 }, 500);
+  });
   app.use(pinoLogger());
   app.use(serveEmojiFavicon("✅"));
 
