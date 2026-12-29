@@ -17,8 +17,8 @@ export function sitePages(lang: Lang, seller: Seller): Record<PageId, SitePage> 
     pricing: {
       title: "Prix", nav: "Prix", dated: false,
       sections: [
-        { title: "Gratuit", list: ["5 tâches en cours en même temps", "1 garant prévenu par e-mail", "Une alarme à l’heure exacte, avec le son de votre choix"] },
-        { title: "Actio Pro : 3,99 € par mois ou 29,99 € par an", text: ["7 jours d’essai gratuits, taxes comprises. Vous pouvez arrêter à tout moment."], list: ["Tâches et garants illimités", "Alarmes par lieu, à l’arrivée ou au départ", "Alarme qui sonne jusqu’à votre réponse", "Tâches créées par la voix", "Alertes par SMS et WhatsApp", "Thème sur mesure"] },
+        { title: "Gratuit", list: ["3 tâches en cours en même temps", "1 garant prévenu par e-mail après 15 minutes", "Une alarme à l’heure exacte, avec le son de votre choix"] },
+        { title: "Actio Pro : 3,99 € par mois ou 29,99 € par an", text: ["7 jours d’essai gratuits, taxes comprises. Vous pouvez arrêter à tout moment."], list: ["Tâches et garants illimités", "Délai avant l’alerte du garant au choix", "Alarmes par lieu, à l’arrivée ou au départ", "Alarme qui sonne jusqu’à votre réponse", "Tâches créées par la voix", "Alertes par SMS et WhatsApp", "Thème sur mesure"] },
         { text: ["L’abonnement se prend dans l’app Actio. Le paiement est traité par Paddle, qui est le vendeur officiel."] },
       ],
     },
@@ -81,8 +81,8 @@ export function sitePages(lang: Lang, seller: Seller): Record<PageId, SitePage> 
     pricing: {
       title: "Pricing", nav: "Pricing", dated: false,
       sections: [
-        { title: "Free", list: ["5 active tasks at a time", "1 guarantor alerted by email", "An alarm at the exact time, with the sound you choose"] },
-        { title: "Actio Pro: €3.99 per month or €29.99 per year", text: ["7-day free trial, taxes included. Cancel anytime."], list: ["Unlimited tasks and guarantors", "Location alarms, when you arrive or leave", "An alarm that rings until you answer", "Tasks created by voice", "Alerts by SMS and WhatsApp", "Custom theme"] },
+        { title: "Free", list: ["3 active tasks at a time", "1 guarantor alerted by email after 15 minutes", "An alarm at the exact time, with the sound you choose"] },
+        { title: "Actio Pro: €3.99 per month or €29.99 per year", text: ["7-day free trial, taxes included. Cancel anytime."], list: ["Unlimited tasks and guarantors", "Your choice of delay before the guarantor is alerted", "Location alarms, when you arrive or leave", "An alarm that rings until you answer", "Tasks created by voice", "Alerts by SMS and WhatsApp", "Custom theme"] },
         { text: ["You subscribe in the Actio app. Payment is handled by Paddle, the merchant of record."] },
       ],
     },

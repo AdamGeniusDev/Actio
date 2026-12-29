@@ -18,22 +18,22 @@ export function escapeHtml(text: string): string {
 }
 
 const PAGE_STYLE = `
-:root { color-scheme: light dark; --bg: #EFF4F3; --surface: #fff; --text: #0E272B; --muted: #4C6367; --primary: #0A666E; --on: #fff; --line: #CFDCDA; --danger: #B3261E; }
-@media (prefers-color-scheme: dark) { :root { --bg: #080D14; --surface: #121E2E; --text: #F0F6FF; --muted: #8BA3BE; --primary: #FF6B1A; --on: #1F0C00; --line: #1E3048; --danger: #FF8A80; } }
+:root { color-scheme: light dark; --bg: #EFF4F3; --surface: #fff; --text: #0E272B; --muted: #4C6367; --primary: #E57B45; --link: #A3481D; --on: #1F0C00; --line: #CFDCDA; --danger: #B5123E; }
+@media (prefers-color-scheme: dark) { :root { --bg: #080D14; --surface: #121E2E; --text: #F0F6FF; --muted: #8BA3BE; --primary: #E57B45; --link: #E57B45; --on: #1F0C00; --line: #1E3048; --danger: #FF8A80; } }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 34px 21px; background: var(--bg); color: var(--text); font: 17px/1.6 system-ui, sans-serif; }
 main { max-width: 680px; margin: 0 auto; }
 h1 { font-size: 30px; line-height: 1.2; margin: 0 0 13px; text-wrap: balance; }
 h2 { font-size: 20px; margin: 34px 0 8px; }
 p, ul { margin: 0 0 13px; }
-a { color: var(--primary); }
+a { color: var(--link); }
 .muted { color: var(--muted); }
 .error { color: var(--danger); }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 21px; padding: 34px 21px; }
 .narrow { max-width: 440px; }
 .actions { display: grid; gap: 13px; margin-top: 21px; }
 button, .button { display: block; width: 100%; padding: 13px 21px; border: 1px solid var(--primary); border-radius: 13px; font: inherit; font-weight: 600; text-align: center; text-decoration: none; cursor: pointer; background: var(--primary); color: var(--on); }
-button.secondary { background: none; color: var(--primary); }
+button.secondary { background: none; border-color: var(--link); color: var(--link); }
 button:disabled { opacity: .6; }
 label { display: block; margin: 13px 0 5px; }
 input { width: 100%; padding: 13px; border: 1px solid var(--line); border-radius: 13px; font: inherit; background: var(--bg); color: var(--text); }
@@ -80,11 +80,11 @@ export function emailBody(lang: Lang, { title, lines, button, footer }: EmailCon
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body style="margin:0;padding:34px 21px;background:#EFF4F3;color:#0E272B;font:16px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif">
 <div style="max-width:480px;margin:0 auto">
-<p style="margin:0 0 21px;font-size:20px;font-weight:700;color:#0A666E">Actio</p>
+<p style="margin:0 0 21px;font-size:20px;font-weight:700;color:#A3481D">Actio</p>
 <div style="background:#fff;border:1px solid #CFDCDA;border-radius:21px;padding:34px 21px">
 <h1 style="margin:0 0 13px;font-size:22px;line-height:1.3">${escapeHtml(title)}</h1>
 ${lines.map((line) => `<p style="margin:0 0 13px">${escapeHtml(line)}</p>`).join("\n")}
-${button ? `<p style="margin:21px 0 0"><a href="${escapeHtml(button.url)}" style="display:inline-block;padding:13px 21px;border-radius:13px;background:#0A666E;color:#fff;font-weight:600;text-decoration:none">${escapeHtml(button.label)}</a></p>` : ""}
+${button ? `<p style="margin:21px 0 0"><a href="${escapeHtml(button.url)}" style="display:inline-block;padding:13px 21px;border-radius:13px;background:#E57B45;color:#1F0C00;font-weight:600;text-decoration:none">${escapeHtml(button.label)}</a></p>` : ""}
 </div>
 ${footer ? `<p style="margin:21px 0 0;font-size:14px;color:#4C6367">${escapeHtml(footer)}</p>` : ""}
 </div>
