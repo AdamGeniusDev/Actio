@@ -16,6 +16,8 @@ const TEXTS = {
     decline: "Refuser",
     accepted: "Invitation acceptée",
     acceptedText: (user: string) => `Vous serez prévenu si ${user} manque une tâche importante. Vous pouvez changer d’avis avec ce même lien.`,
+    saveContact: "Enregistrer Actio dans mes contacts",
+    saveContactText: "Vous verrez ainsi « Actio » au lieu d’un numéro inconnu.",
     declined: "Invitation refusée",
     declinedText: (user: string) => `Vous ne recevrez aucun message concernant ${user}.`,
     invalid: "Lien invalide",
@@ -37,6 +39,8 @@ const TEXTS = {
     decline: "Decline",
     accepted: "Invitation accepted",
     acceptedText: (user: string) => `You’ll be told if ${user} misses an important task. You can change your mind with this same link.`,
+    saveContact: "Save Actio to my contacts",
+    saveContactText: "You’ll then see “Actio” instead of an unknown number.",
     declined: "Invitation declined",
     declinedText: (user: string) => `You won’t receive any message from ${user}.`,
     invalid: "Invalid link",
@@ -69,9 +73,11 @@ export function choicePage(lang: Lang, userName: string, token: string): string 
 </div>`);
 }
 
-export function answeredPage(lang: Lang, accepted: boolean, userName: string): string {
+export function answeredPage(lang: Lang, accepted: boolean, userName: string, contactCard = false): string {
   const t = TEXTS[lang];
-  return cardPage(lang, accepted ? t.accepted : t.declined, `<p>${escapeHtml((accepted ? t.acceptedText : t.declinedText)(userName))}</p>`);
+  return cardPage(lang, accepted ? t.accepted : t.declined, `<p>${escapeHtml((accepted ? t.acceptedText : t.declinedText)(userName))}</p>${contactCard ? `
+<div class="actions"><a class="button" href="/api/garants/actio.vcf">${t.saveContact}</a></div>
+<p class="muted">${t.saveContactText}</p>` : ""}`);
 }
 
 export function invalidPage(lang: Lang, reason: "unknown" | "expired"): string {

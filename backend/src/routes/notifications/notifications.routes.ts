@@ -54,6 +54,7 @@ export const createNotification = createRoute({
     [HttpStatusCodes.CREATED]: jsonContent(NotificationSchema, "Alerte programmée"),
     [HttpStatusCodes.BAD_REQUEST]: jsonContent(errorSchema, "Erreur de validation"),
     [HttpStatusCodes.UNAUTHORIZED]: jsonContent(errorSchema, "Non authentifié"),
+    [HttpStatusCodes.CONFLICT]: jsonContent(errorSchema, "WhatsApp indisponible pour cette alerte"),
     [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(errorSchema, "Erreur interne"),
   },
 });
@@ -79,6 +80,7 @@ export const updateNotification = createRoute({
     [HttpStatusCodes.OK]: jsonContent(NotificationSchema, "Alerte mise à jour"),
     [HttpStatusCodes.BAD_REQUEST]: jsonContent(errorSchema, "Erreur de validation"),
     [HttpStatusCodes.UNAUTHORIZED]: jsonContent(errorSchema, "Non authentifié"),
+    [HttpStatusCodes.CONFLICT]: jsonContent(errorSchema, "WhatsApp indisponible pour cette alerte"),
     [HttpStatusCodes.NOT_FOUND]: jsonContent(errorSchema, "Alerte non trouvée"),
     [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(errorSchema, "Erreur interne"),
   },

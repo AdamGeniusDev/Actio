@@ -3,7 +3,8 @@
 
 import { emailBody } from "@/lib/html";
 import sendEmail from "@/lib/send-email";
-import { sendSmsViaTermii, sendWhatsappViaTermii } from "@/lib/termii";
+import { sendSmsViaTermii } from "@/lib/termii";
+import { sendGarantAlert } from "@/lib/whatsapp";
 
 async function sendPush(expoPushToken: string, message: string): Promise<void> {
   const response = await fetch("https://exp.host/--/api/v2/push/send", {
@@ -31,10 +32,6 @@ async function sendSms(phone: string, message: string): Promise<void> {
   await sendSmsViaTermii(phone, message);
 }
 
-async function sendWhatsapp(phone: string, message: string): Promise<void> {
-  await sendWhatsappViaTermii(phone, message);
-}
-
 async function sendEmailAlert(email: string, message: string): Promise<void> {
   const { text, html } = emailBody("fr", { title: "Alerte de votre proche", lines: [message] });
   await sendEmail(email, "Actio : une tâche n’est pas terminée", text, html);
@@ -44,6 +41,7 @@ export async function sendNotificationViaChannel(
   channel: "sms" | "whatsapp" | "email" | "push",
   contact: string,
   message: string,
+  names?: { garantName: string; userName: string },
 ): Promise<void> {
   switch (channel) {
     case "push":
@@ -53,6 +51,9 @@ export async function sendNotificationViaChannel(
     case "sms":
       return sendSms(contact, message);
     case "whatsapp":
-      return sendWhatsapp(contact, message);
+      // Le texte vient du modèle validé par Meta : `message` est ici le seul titre de la tâche.
+      if (!names) throw new Error("WhatsApp: invitation du garant introuvable");
+      await sendGarantAlert(contact, { ...names, taskTitle: message });
+      return;
   }
 }

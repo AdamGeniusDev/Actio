@@ -3,12 +3,14 @@ import { and, asc, eq, lte } from "drizzle-orm";
 import db from "@/drizzle";
 import schema from "@/drizzle/schema";
 import { sendNotificationViaChannel } from "@/lib/notification-senders";
+import { normalizePhone } from "@/lib/whatsapp";
 
 // Envoie les alertes des garants à l'heure prévue, dans le même processus que
 // l'API. Un minuteur vise la prochaine alerte au lieu d'interroger la base en
 // boucle : elle peut ainsi se mettre en veille entre deux alertes.
 const { pendingNotifications, garantInvites } = schema;
 type Alert = typeof pendingNotifications.$inferSelect;
+type Invite = typeof garantInvites.$inferSelect;
 
 const MAX_WAIT_MS = 6 * 60 * 60 * 1000;
 const RETRY_AFTER_ERROR_MS = 60_000;
@@ -64,12 +66,13 @@ export async function dispatchDueAlerts(): Promise<void> {
 async function deliver(alert: Alert): Promise<void> {
   try {
     if (Date.now() - alert.scheduledAt.getTime() > MAX_LATE_MS) throw new Error("trop tard pour l'envoyer");
-    if (!(await hasConsent(alert))) {
+    const invite = await findInvite(alert);
+    if (!hasConsent(alert, invite)) {
       await setStatus(alert.id, "cancelled");
       console.log(`[alertes] ${alert.id} non envoyée: le garant n'a pas accepté l'invitation.`);
       return;
     }
-    await sendWithRetry(alert);
+    await sendWithRetry(alert, invite);
     console.log(`[alertes] ${alert.id} envoyée (${alert.channel}).`);
   } catch (error) {
     console.error(`[alertes] Échec de ${alert.id}: ${error}`);
@@ -77,19 +80,27 @@ async function deliver(alert: Alert): Promise<void> {
   }
 }
 
-/** Un garant invité par e-mail n'est prévenu que s'il a accepté. */
-async function hasConsent(alert: Alert): Promise<boolean> {
-  if (alert.channel !== "email") return true;
-  const invite = await db.query.garantInvites.findFirst({
-    where: and(eq(garantInvites.userId, alert.userId), eq(garantInvites.garantEmail, alert.garantContact.trim().toLowerCase())),
+/** L'invitation est rangée par contact : e-mail, ou numéro international pour WhatsApp. */
+async function findInvite(alert: Alert): Promise<Invite | undefined> {
+  if (alert.channel !== "email" && alert.channel !== "whatsapp") return undefined;
+  const contact = alert.channel === "whatsapp"
+    ? normalizePhone(alert.garantContact)
+    : alert.garantContact.trim().toLowerCase();
+  return db.query.garantInvites.findFirst({
+    where: and(eq(garantInvites.userId, alert.userId), eq(garantInvites.garantEmail, contact)),
   });
+}
+
+/** Un garant invité n'est prévenu que s'il a accepté. Sur WhatsApp, Meta exige toujours cet accord. */
+function hasConsent(alert: Alert, invite: Invite | undefined): boolean {
+  if (alert.channel === "whatsapp") return invite?.status === "accepted";
   return !invite || invite.status === "accepted";
 }
 
-async function sendWithRetry(alert: Alert): Promise<void> {
+async function sendWithRetry(alert: Alert, invite: Invite | undefined): Promise<void> {
   for (const delay of [...SEND_RETRY_DELAYS_MS, null]) {
     try {
-      return await sendNotificationViaChannel(alert.channel, alert.garantContact, alert.message);
+      return await sendNotificationViaChannel(alert.channel, alert.garantContact, alert.message, invite);
     } catch (error) {
       if (delay === null) throw error;
       await Bun.sleep(delay);

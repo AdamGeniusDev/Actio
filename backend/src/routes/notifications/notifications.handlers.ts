@@ -16,9 +16,24 @@ import type {
 // jamais renvoyés au client — ils peuvent contenir des détails internes
 // (driver Postgres, contraintes...).
 
+const WHATSAPP_BLOCKED = {
+  not_pro: "WhatsApp est réservé à l'offre Pro.",
+  no_consent: "Le garant n'a pas encore accepté l'invitation WhatsApp.",
+  limit: "La limite mensuelle d'alertes WhatsApp est atteinte.",
+};
+
 export const createNotificationHandler: AppRouteHandler<CreateNotification> = async (c) => {
   const body = c.req.valid("json");
   const userId = c.var.user.id;
+
+  if (body.channel === "whatsapp") {
+    const block = await queries.getWhatsappBlock(userId, body.garantContact, new Date(body.scheduledAt));
+    if (!block.success) {
+      c.var.logger.error(block.error.message);
+      return errorJsonMessage(c, { status: HttpStatusCodes.INTERNAL_SERVER_ERROR, message: "Erreur interne" });
+    }
+    if (block.data) return errorJsonMessage(c, { status: HttpStatusCodes.CONFLICT, message: WHATSAPP_BLOCKED[block.data] });
+  }
 
   const result = await queries.createNotification({ ...body, userId, scheduledAt: new Date(body.scheduledAt) });
   if (!result.success) {
@@ -33,6 +48,21 @@ export const updateNotificationHandler: AppRouteHandler<UpdateNotification> = as
   const { id } = c.req.valid("param");
   const patch = c.req.valid("json");
   const userId = c.var.user.id;
+
+  const existing = await queries.getOwnedNotification(id, userId);
+  if (existing.success && (patch.channel ?? existing.data.channel) === "whatsapp") {
+    const block = await queries.getWhatsappBlock(
+      userId,
+      patch.garantContact ?? existing.data.garantContact,
+      patch.scheduledAt ? new Date(patch.scheduledAt) : existing.data.scheduledAt,
+      id,
+    );
+    if (!block.success) {
+      c.var.logger.error(block.error.message);
+      return errorJsonMessage(c, { status: HttpStatusCodes.INTERNAL_SERVER_ERROR, message: "Erreur interne" });
+    }
+    if (block.data) return errorJsonMessage(c, { status: HttpStatusCodes.CONFLICT, message: WHATSAPP_BLOCKED[block.data] });
+  }
 
   const result = await queries.updateNotification(id, userId, {
     ...patch,

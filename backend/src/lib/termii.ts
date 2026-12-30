@@ -1,9 +1,8 @@
 import env from "@/lib/env";
 
-// Une seule API pour SMS et WhatsApp — seul le "channel" change.
 const BASE_URL = env.TERMII_BASE_URL ?? "https://v3.api.termii.com";
 
-async function sendViaTermii(phone: string, message: string, channel: "dnd" | "whatsapp"): Promise<void> {
+async function sendViaTermii(phone: string, message: string, channel: "dnd"): Promise<void> {
   if (!env.TERMII_API_KEY || !env.TERMII_SENDER_ID) {
     throw new Error(`Termii non configuré (TERMII_API_KEY / TERMII_SENDER_ID manquant) — canal ${channel}`);
   }
@@ -35,8 +34,4 @@ async function sendViaTermii(phone: string, message: string, channel: "dnd" | "w
 // "dnd" = canal recommandé par Termii pour le transactionnel (vs "generic").
 export function sendSmsViaTermii(phone: string, message: string): Promise<void> {
   return sendViaTermii(phone, message, "dnd");
-}
-
-export function sendWhatsappViaTermii(phone: string, message: string): Promise<void> {
-  return sendViaTermii(phone, message, "whatsapp");
 }

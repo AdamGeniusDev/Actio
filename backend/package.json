@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "bun run --hot src/app.ts",
     "start": "bun run src/app.ts",
+    "whatsapp:test": "bun run scripts/test-whatsapp.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio"

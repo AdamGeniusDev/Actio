@@ -1,11 +1,15 @@
-import { and, eq } from "drizzle-orm";
+import { and, count, eq, gte, inArray, lt, ne } from "drizzle-orm";
 import * as HttpStatusPhrases from "stoker/http-status-phrases";
 
 import db from "@/drizzle";
 import schema from "@/drizzle/schema";
 import type { QueryResult } from "@/lib/types";
+import { normalizePhone } from "@/lib/whatsapp";
 
-const { pendingNotifications } = schema;
+const { garantInvites, pendingNotifications, subscriptions } = schema;
+
+/** Chaque message WhatsApp est payant. Au-delà, l'app passe par e-mail. */
+export const WHATSAPP_MONTHLY_LIMIT = 30;
 
 export type Notification = typeof pendingNotifications.$inferSelect;
 type NewNotification = typeof pendingNotifications.$inferInsert;
@@ -101,7 +105,44 @@ async function listOwnPendingNotifications(userId: string): Promise<QueryResult<
   }
 }
 
+/** Pourquoi cette alerte ne peut pas partir par WhatsApp, ou null si elle le peut. */
+async function getWhatsappBlock(
+  userId: string,
+  contact: string,
+  scheduledAt: Date,
+  ignoredId?: string,
+): Promise<QueryResult<"not_pro" | "no_consent" | "limit" | null>> {
+  try {
+    const monthStart = new Date(Date.UTC(scheduledAt.getUTCFullYear(), scheduledAt.getUTCMonth(), 1));
+    const monthEnd = new Date(Date.UTC(scheduledAt.getUTCFullYear(), scheduledAt.getUTCMonth() + 1, 1));
+    const [[subscription], [invite], [used]] = await Promise.all([
+      db.select({ isPro: subscriptions.isPro }).from(subscriptions).where(eq(subscriptions.userId, userId)),
+      db.select({ status: garantInvites.status }).from(garantInvites)
+        .where(and(eq(garantInvites.userId, userId), eq(garantInvites.garantEmail, normalizePhone(contact)))),
+      db.select({ total: count() }).from(pendingNotifications).where(and(
+        eq(pendingNotifications.userId, userId),
+        eq(pendingNotifications.channel, "whatsapp"),
+        inArray(pendingNotifications.status, ["pending", "sent"]),
+        gte(pendingNotifications.scheduledAt, monthStart),
+        lt(pendingNotifications.scheduledAt, monthEnd),
+        ignoredId ? ne(pendingNotifications.id, ignoredId) : undefined,
+      )),
+    ]);
+    const block = !subscription?.isPro ? "not_pro"
+      : invite?.status !== "accepted" ? "no_consent"
+      : used.total >= WHATSAPP_MONTHLY_LIMIT ? "limit"
+      : null;
+    return { success: true, data: block };
+  } catch (error) {
+    return {
+      success: false,
+      error: { code: HttpStatusPhrases.INTERNAL_SERVER_ERROR, message: `Échec de la vérification WhatsApp: ${error}` },
+    };
+  }
+}
+
 const queries = {
+  getWhatsappBlock,
   createNotification,
   getOwnedNotification,
   updateNotification,

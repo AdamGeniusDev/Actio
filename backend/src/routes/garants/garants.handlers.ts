@@ -9,30 +9,51 @@ import { pageLanguage, requestLanguage } from "@/lib/html";
 import { errorJsonMessage } from "@/lib/json-message";
 import sendEmail from "@/lib/send-email";
 import type { AppBindings, AppRouteHandler } from "@/lib/types";
+import { normalizePhone } from "@/lib/whatsapp";
 import { answeredPage, choicePage, inviteEmail, invalidPage } from "./garants.pages";
-import type { GetGarantStatus, InviteGarant } from "./garants.routes";
+import type { CreateInviteLink, GetGarantStatus, InviteGarant } from "./garants.routes";
 
 const { garantInvites } = schema;
 const INVITE_VALIDITY_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Enregistre l'invitation et renvoie son lien. Une seule par garant : la
+ * renvoyer remplace l'ancien lien. `contact` est un e-mail en minuscules, ou un
+ * numéro international pour WhatsApp (la colonne garde son ancien nom).
+ */
+async function saveInvite(user: { id: string; name: string }, contact: string, garantName: string): Promise<string> {
+  const token = crypto.randomUUID();
+  const expiresAt = new Date(Date.now() + INVITE_VALIDITY_MS);
+  await db
+    .insert(garantInvites)
+    .values({ userId: user.id, userName: user.name, garantEmail: contact, garantName, token, expiresAt })
+    .onConflictDoUpdate({
+      target: [garantInvites.userId, garantInvites.garantEmail],
+      set: { token, expiresAt, userName: user.name, garantName, status: "pending", respondedAt: null },
+    });
+  return `${env.PUBLIC_BASE_URL}/api/garants/consent?token=${token}`;
+}
+
+export const createInviteLinkHandler: AppRouteHandler<CreateInviteLink> = async (c) => {
+  const { garantPhone, garantName } = c.req.valid("json");
+  try {
+    return c.json({ url: await saveInvite(c.var.user, garantPhone, garantName) }, HttpStatusCodes.OK);
+  } catch (error) {
+    c.var.logger.error(`Échec du lien d'invitation: ${error}`);
+    return errorJsonMessage(c, {
+      status: HttpStatusCodes.INTERNAL_SERVER_ERROR,
+      message: "Impossible de préparer l'invitation pour le moment.",
+    });
+  }
+};
 
 export const inviteGarantHandler: AppRouteHandler<InviteGarant> = async (c) => {
   const { garantEmail, garantName } = c.req.valid("json");
   const user = c.var.user;
   const email = garantEmail.toLowerCase();
-  const token = crypto.randomUUID();
-  const expiresAt = new Date(Date.now() + INVITE_VALIDITY_MS);
 
   try {
-    // Une seule invitation par garant : la renvoyer remplace l'ancien lien.
-    await db
-      .insert(garantInvites)
-      .values({ userId: user.id, userName: user.name, garantEmail: email, garantName, token, expiresAt })
-      .onConflictDoUpdate({
-        target: [garantInvites.userId, garantInvites.garantEmail],
-        set: { token, expiresAt, userName: user.name, garantName, status: "pending", respondedAt: null },
-      });
-
-    const url = `${env.PUBLIC_BASE_URL}/api/garants/consent?token=${token}`;
+    const url = await saveInvite(user, email, garantName);
     const { subject, text, html } = inviteEmail(requestLanguage(c.req.raw.headers), user.name, garantName, url);
     await sendEmail(email, subject, text, html);
   } catch (error) {
@@ -46,9 +67,10 @@ export const inviteGarantHandler: AppRouteHandler<InviteGarant> = async (c) => {
 };
 
 export const getGarantStatusHandler: AppRouteHandler<GetGarantStatus> = async (c) => {
-  const { email } = c.req.valid("query");
+  const { email, phone } = c.req.valid("query");
+  const contact = phone ?? email!.toLowerCase();
   const invite = await db.query.garantInvites.findFirst({
-    where: and(eq(garantInvites.userId, c.var.user.id), eq(garantInvites.garantEmail, email.toLowerCase())),
+    where: and(eq(garantInvites.userId, c.var.user.id), eq(garantInvites.garantEmail, contact)),
   });
   return c.json({ status: invite?.status ?? ("not_invited" as const) }, HttpStatusCodes.OK);
 };
@@ -80,6 +102,20 @@ export function answerConsentHandler(status: "accepted" | "declined") {
     if (isExpired(invite)) return c.html(invalidPage(lang, "expired"), 400);
 
     await db.update(garantInvites).set({ status, respondedAt: new Date() }).where(eq(garantInvites.id, invite.id));
-    return c.html(answeredPage(lang, status === "accepted", invite.userName));
+    const contactCard = status === "accepted" && invite.garantEmail.startsWith("+") && !!env.WHATSAPP_PUBLIC_NUMBER;
+    return c.html(answeredPage(lang, status === "accepted", invite.userName, contactCard));
   };
+}
+
+/** Fiche contact : enregistrée, WhatsApp affiche « Actio » au lieu du numéro. */
+export function contactCardHandler(c: PublicContext) {
+  if (!env.WHATSAPP_PUBLIC_NUMBER) return c.notFound();
+  const card = [
+    "BEGIN:VCARD", "VERSION:3.0", "N:;Actio;;;", "FN:Actio",
+    `TEL;TYPE=CELL:${normalizePhone(env.WHATSAPP_PUBLIC_NUMBER)}`, `URL:${env.PUBLIC_BASE_URL}`, "END:VCARD", "",
+  ].join("\r\n");
+  return c.body(card, 200, {
+    "content-type": "text/vcard; charset=utf-8",
+    "content-disposition": 'attachment; filename="actio.vcf"',
+  });
 }

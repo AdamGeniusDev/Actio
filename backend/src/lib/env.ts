@@ -40,8 +40,15 @@ const envSchema = z.object({
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
 
-  // Termii (SMS + WhatsApp) — optionnel, ces canaux échouent explicitement
-  // tant que non configuré (cf. lib/termii.ts).
+  // WhatsApp Cloud API (Meta) — optionnel, le canal échoue explicitement tant
+  // que non configuré (cf. lib/whatsapp.ts).
+  WHATSAPP_TOKEN: z.string().optional(),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+  WHATSAPP_PUBLIC_NUMBER: z.string().optional(), // numéro d'Actio (+33…), proposé comme contact au garant
+  WHATSAPP_TEMPLATE: z.string().default("alerte_garant"),
+  WHATSAPP_TEMPLATE_LANGUAGE: z.string().default("fr"),
+
+  // Termii (SMS) — en pause, plus proposé dans l'app (cf. lib/termii.ts).
   TERMII_API_KEY: z.string().optional(),
   TERMII_SENDER_ID: z.string().optional(),
   TERMII_BASE_URL: z.url().optional(), // vérifie ta valeur exacte dans le dashboard Termii
