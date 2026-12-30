@@ -1,0 +1,1 @@
+ALTER TABLE "pending_notifications" ADD COLUMN "fallback_email" text;

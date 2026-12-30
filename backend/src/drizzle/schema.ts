@@ -68,6 +68,7 @@ export const pendingNotifications = pgTable("pending_notifications", {
   garantContact: text("garant_contact").notNull(),
   channel: notificationChannel("channel").notNull(),
   message: text("message").notNull(),
+  fallbackEmail: text("fallback_email"), // WhatsApp uniquement : prévenu par e-mail si WhatsApp échoue
   scheduledAt: timestamp("scheduled_at").notNull(),
   status: notificationStatus("status").notNull().default("pending"),
   sentAt: timestamp("sent_at"),

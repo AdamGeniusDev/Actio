@@ -15,6 +15,13 @@
       "when": 1798438005003,
       "tag": "0001_blushing_polaris",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798623579007,
+      "tag": "0002_whatsapp_fallback",
+      "breakpoints": true
     }
   ]
 }

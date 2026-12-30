@@ -20,19 +20,43 @@ export function normalizePhone(phone: string): string {
   return phone.replace(/[\s().-]/g, "").replace(/^00/, "+");
 }
 
+/** Sans webhook, un garant ne peut pas prouver son numéro : aucune invitation n'est alors possible. */
+export function canInviteOnWhatsapp(): boolean {
+  return !!(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID && env.WHATSAPP_PUBLIC_NUMBER
+    && env.WHATSAPP_APP_SECRET && env.WHATSAPP_VERIFY_TOKEN);
+}
+
 /** Meta refuse les retours à la ligne, tabulations et longues suites d'espaces. */
 function param(value: string) {
   return { type: "text", text: value.replace(/\s+/g, " ").trim().slice(0, 200) || "-" };
 }
 
-export function sendGarantAlert(phone: string, alert: GarantAlert): Promise<string> {
+/** `alertId` revient dans le webhook si le message n'est finalement pas livré. */
+export function sendGarantAlert(phone: string, alert: GarantAlert, alertId?: string): Promise<string> {
   return sendTemplate(phone, env.WHATSAPP_TEMPLATE, env.WHATSAPP_TEMPLATE_LANGUAGE, [
     alert.garantName, alert.userName, alert.taskTitle,
-  ]);
+  ], alertId);
+}
+
+export function sendTemplate(phone: string, name: string, language: string, values: string[] = [], callbackData?: string): Promise<string> {
+  return send(phone, {
+    type: "template",
+    template: {
+      name,
+      language: { code: language },
+      ...(values.length > 0 && { components: [{ type: "body", parameters: values.map(param) }] }),
+    },
+    ...(callbackData && { biz_opaque_callback_data: callbackData }),
+  });
+}
+
+/** Texte libre : seulement dans les 24 heures qui suivent un message de cette personne. */
+export function sendText(phone: string, body: string): Promise<string> {
+  return send(phone, { type: "text", text: { body } });
 }
 
 /** Renvoie l'identifiant du message accepté par Meta (accepté ne veut pas dire reçu). */
-export async function sendTemplate(phone: string, name: string, language: string, values: string[] = []): Promise<string> {
+async function send(phone: string, content: Record<string, unknown>): Promise<string> {
   if (!env.WHATSAPP_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID) {
     throw new Error("WhatsApp non configuré (WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID manquant)");
   }
@@ -46,12 +70,7 @@ export async function sendTemplate(phone: string, name: string, language: string
       messaging_product: "whatsapp",
       recipient_type: "individual",
       to,
-      type: "template",
-      template: {
-        name,
-        language: { code: language },
-        ...(values.length > 0 && { components: [{ type: "body", parameters: values.map(param) }] }),
-      },
+      ...content,
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });

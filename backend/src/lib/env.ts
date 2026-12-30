@@ -44,7 +44,9 @@ const envSchema = z.object({
   // que non configuré (cf. lib/whatsapp.ts).
   WHATSAPP_TOKEN: z.string().optional(),
   WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
-  WHATSAPP_PUBLIC_NUMBER: z.string().optional(), // numéro d'Actio (+33…), proposé comme contact au garant
+  WHATSAPP_PUBLIC_NUMBER: z.string().optional(), // numéro d'Actio (+33…), auquel le garant répond
+  WHATSAPP_APP_SECRET: z.string().optional(),    // clé secrète de l'app Meta, signe les webhooks
+  WHATSAPP_VERIFY_TOKEN: z.string().optional(),  // texte choisi par nous, recopié dans le webhook chez Meta
   WHATSAPP_TEMPLATE: z.string().default("alerte_garant"),
   WHATSAPP_TEMPLATE_LANGUAGE: z.string().default("fr"),
 

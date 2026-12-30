@@ -9,8 +9,8 @@ import { pageLanguage, requestLanguage } from "@/lib/html";
 import { errorJsonMessage } from "@/lib/json-message";
 import sendEmail from "@/lib/send-email";
 import type { AppBindings, AppRouteHandler } from "@/lib/types";
-import { normalizePhone } from "@/lib/whatsapp";
-import { answeredPage, choicePage, inviteEmail, invalidPage } from "./garants.pages";
+import { canInviteOnWhatsapp, normalizePhone } from "@/lib/whatsapp";
+import { answeredPage, choicePage, whatsappChoicePage, inviteEmail, invalidPage } from "./garants.pages";
 import type { CreateInviteLink, GetGarantStatus, InviteGarant } from "./garants.routes";
 
 const { garantInvites } = schema;
@@ -36,6 +36,12 @@ async function saveInvite(user: { id: string; name: string }, contact: string, g
 
 export const createInviteLinkHandler: AppRouteHandler<CreateInviteLink> = async (c) => {
   const { garantPhone, garantName } = c.req.valid("json");
+  if (!canInviteOnWhatsapp()) {
+    return errorJsonMessage(c, {
+      status: HttpStatusCodes.SERVICE_UNAVAILABLE,
+      message: "Les alertes WhatsApp ne sont pas encore disponibles.",
+    });
+  }
   try {
     return c.json({ url: await saveInvite(c.var.user, garantPhone, garantName) }, HttpStatusCodes.OK);
   } catch (error) {
@@ -86,12 +92,19 @@ function isExpired(invite: typeof garantInvites.$inferSelect): boolean {
   return invite.status === "pending" && invite.expiresAt < new Date();
 }
 
+/** Pour WhatsApp, l'accord vient du téléphone du garant (routes/whatsapp), jamais de ce lien : l'utilisateur l'a aussi. */
+function isPhone(invite: typeof garantInvites.$inferSelect): boolean {
+  return invite.garantEmail.startsWith("+");
+}
+
 export async function showConsentHandler(c: PublicContext) {
   const lang = pageLanguage(c);
   const invite = await findInvite(c.req.query("token"));
   if (!invite) return c.html(invalidPage(lang, "unknown"), 400);
   if (isExpired(invite)) return c.html(invalidPage(lang, "expired"), 400);
-  return c.html(choicePage(lang, invite.userName, invite.token));
+  return c.html(isPhone(invite) && env.WHATSAPP_PUBLIC_NUMBER
+    ? whatsappChoicePage(lang, invite.userName, invite.token, env.WHATSAPP_PUBLIC_NUMBER)
+    : choicePage(lang, invite.userName, invite.token));
 }
 
 export function answerConsentHandler(status: "accepted" | "declined") {
@@ -101,9 +114,10 @@ export function answerConsentHandler(status: "accepted" | "declined") {
     if (!invite) return c.html(invalidPage(lang, "unknown"), 400);
     if (isExpired(invite)) return c.html(invalidPage(lang, "expired"), 400);
 
+    if (status === "accepted" && isPhone(invite)) return showConsentHandler(c);
+
     await db.update(garantInvites).set({ status, respondedAt: new Date() }).where(eq(garantInvites.id, invite.id));
-    const contactCard = status === "accepted" && invite.garantEmail.startsWith("+") && !!env.WHATSAPP_PUBLIC_NUMBER;
-    return c.html(answeredPage(lang, status === "accepted", invite.userName, contactCard));
+    return c.html(answeredPage(lang, status === "accepted", invite.userName));
   };
 }
 

@@ -55,6 +55,7 @@ export const createInviteLink = createRoute({
     [HttpStatusCodes.BAD_REQUEST]: jsonContent(errorSchema, "Validation"),
     [HttpStatusCodes.UNAUTHORIZED]: jsonContent(errorSchema, "Non authentifié"),
     [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(errorSchema, "Erreur"),
+    [HttpStatusCodes.SERVICE_UNAVAILABLE]: jsonContent(errorSchema, "WhatsApp pas encore ouvert"),
   },
 });
 

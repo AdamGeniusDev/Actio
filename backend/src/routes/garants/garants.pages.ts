@@ -1,3 +1,4 @@
+import { normalizePhone } from "@/lib/whatsapp";
 import { cardPage, emailBody, escapeHtml, type Lang } from "@/lib/html";
 
 const TEXTS = {
@@ -18,6 +19,9 @@ const TEXTS = {
     acceptedText: (user: string) => `Vous serez prévenu si ${user} manque une tâche importante. Vous pouvez changer d’avis avec ce même lien.`,
     saveContact: "Enregistrer Actio dans mes contacts",
     saveContactText: "Vous verrez ainsi « Actio » au lieu d’un numéro inconnu.",
+    acceptWhatsapp: "Accepter sur WhatsApp",
+    whatsappText: "WhatsApp s’ouvrira avec un message déjà écrit. Envoyez-le sans le modifier : il confirme que ce numéro est bien le vôtre.",
+    whatsappMessage: (user: string, code: string) => `J’accepte de recevoir les alertes de ${user} sur Actio. Code : ${code}`,
     declined: "Invitation refusée",
     declinedText: (user: string) => `Vous ne recevrez aucun message concernant ${user}.`,
     invalid: "Lien invalide",
@@ -41,6 +45,9 @@ const TEXTS = {
     acceptedText: (user: string) => `You’ll be told if ${user} misses an important task. You can change your mind with this same link.`,
     saveContact: "Save Actio to my contacts",
     saveContactText: "You’ll then see “Actio” instead of an unknown number.",
+    acceptWhatsapp: "Accept on WhatsApp",
+    whatsappText: "WhatsApp will open with a message ready to send. Send it unchanged: it confirms this number is yours.",
+    whatsappMessage: (user: string, code: string) => `I agree to receive ${user}’s alerts from Actio. Code: ${code}`,
     declined: "Invitation declined",
     declinedText: (user: string) => `You won’t receive any message from ${user}.`,
     invalid: "Invalid link",
@@ -73,11 +80,27 @@ export function choicePage(lang: Lang, userName: string, token: string): string 
 </div>`);
 }
 
-export function answeredPage(lang: Lang, accepted: boolean, userName: string, contactCard = false): string {
+/** Début du jeton : relie le message reçu à la bonne invitation. La preuve, c'est le numéro qui l'envoie. */
+export function inviteCode(token: string): string {
+  return token.slice(0, 8).toUpperCase();
+}
+
+export function whatsappChoicePage(lang: Lang, userName: string, token: string, actioNumber: string): string {
   const t = TEXTS[lang];
-  return cardPage(lang, accepted ? t.accepted : t.declined, `<p>${escapeHtml((accepted ? t.acceptedText : t.declinedText)(userName))}</p>${contactCard ? `
-<div class="actions"><a class="button" href="/api/garants/actio.vcf">${t.saveContact}</a></div>
-<p class="muted">${t.saveContactText}</p>` : ""}`);
+  const query = new URLSearchParams({ token, lang });
+  const message = encodeURIComponent(t.whatsappMessage(userName, inviteCode(token)));
+  return cardPage(lang, t.question(userName), `<p>${escapeHtml(t.explain(userName))}</p>
+<p>${t.whatsappText}</p>
+<div class="actions">
+<a class="button" href="https://wa.me/${normalizePhone(actioNumber).slice(1)}?text=${message}">${t.acceptWhatsapp}</a>
+<form method="post" action="/api/garants/consent/decline?${escapeHtml(query.toString())}"><button class="secondary">${t.decline}</button></form>
+</div>
+<p class="muted"><a href="/api/garants/actio.vcf">${t.saveContact}</a>. ${t.saveContactText}</p>`);
+}
+
+export function answeredPage(lang: Lang, accepted: boolean, userName: string): string {
+  const t = TEXTS[lang];
+  return cardPage(lang, accepted ? t.accepted : t.declined, `<p>${escapeHtml((accepted ? t.acceptedText : t.declinedText)(userName))}</p>`);
 }
 
 export function invalidPage(lang: Lang, reason: "unknown" | "expired"): string {

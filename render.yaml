@@ -68,6 +68,10 @@ services:
         sync: false
       - key: WHATSAPP_PUBLIC_NUMBER
         sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
       - key: TERMII_API_KEY
         sync: false
       - key: TERMII_SENDER_ID

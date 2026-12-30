@@ -76,8 +76,37 @@ async function deliver(alert: Alert): Promise<void> {
     console.log(`[alertes] ${alert.id} envoyée (${alert.channel}).`);
   } catch (error) {
     console.error(`[alertes] Échec de ${alert.id}: ${error}`);
+    if (await sendByEmailInstead(alert.id).catch(() => false)) return;
     await setStatus(alert.id, "failed").catch((e) => console.error(`[alertes] Statut non enregistré: ${e}`));
   }
+}
+
+/**
+ * WhatsApp a échoué, tout de suite ou plus tard (webhook) : la même alerte part
+ * par e-mail. Une seule fois, car elle change alors de canal. Renvoie false si
+ * rien n'a été tenté.
+ */
+export async function sendByEmailInstead(id: string): Promise<boolean> {
+  const alert = await db.query.pendingNotifications.findFirst({ where: eq(pendingNotifications.id, id) });
+  // « sent » = prise en charge. Annulée entre-temps, la tâche est faite : on n'inquiète personne.
+  if (!alert?.fallbackEmail || alert.channel !== "whatsapp" || alert.status !== "sent") return false;
+  if (Date.now() - alert.scheduledAt.getTime() > MAX_LATE_MS) return false;
+
+  const invite = await findInvite(alert);
+  const [email] = await db
+    .update(pendingNotifications)
+    .set({
+      channel: "email",
+      garantContact: alert.fallbackEmail,
+      fallbackEmail: null,
+      message: `${invite?.userName ?? "Votre proche"} n'a pas encore confirmé : "${alert.message}". Merci de vérifier que tout va bien.`,
+    })
+    .where(and(eq(pendingNotifications.id, id), eq(pendingNotifications.channel, "whatsapp"), eq(pendingNotifications.status, "sent")))
+    .returning();
+  if (!email) return false;
+  console.log(`[alertes] ${id} : WhatsApp a échoué, envoi par e-mail.`);
+  await deliver(email);
+  return true;
 }
 
 /** L'invitation est rangée par contact : e-mail, ou numéro international pour WhatsApp. */
@@ -100,7 +129,7 @@ function hasConsent(alert: Alert, invite: Invite | undefined): boolean {
 async function sendWithRetry(alert: Alert, invite: Invite | undefined): Promise<void> {
   for (const delay of [...SEND_RETRY_DELAYS_MS, null]) {
     try {
-      return await sendNotificationViaChannel(alert.channel, alert.garantContact, alert.message, invite);
+      return await sendNotificationViaChannel(alert.channel, alert.garantContact, alert.message, invite, alert.id);
     } catch (error) {
       if (delay === null) throw error;
       await Bun.sleep(delay);

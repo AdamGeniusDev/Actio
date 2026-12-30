@@ -42,6 +42,7 @@ export async function sendNotificationViaChannel(
   contact: string,
   message: string,
   names?: { garantName: string; userName: string },
+  alertId?: string,
 ): Promise<void> {
   switch (channel) {
     case "push":
@@ -53,7 +54,7 @@ export async function sendNotificationViaChannel(
     case "whatsapp":
       // Le texte vient du modèle validé par Meta : `message` est ici le seul titre de la tâche.
       if (!names) throw new Error("WhatsApp: invitation du garant introuvable");
-      await sendGarantAlert(contact, { ...names, taskTitle: message });
+      await sendGarantAlert(contact, { ...names, taskTitle: message }, alertId);
       return;
   }
 }
