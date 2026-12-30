@@ -1,11 +1,13 @@
 import { z } from "zod";
 
-import { TASK_PARSING_SYSTEM_PROMPT } from "@/constants/llm";
+import { MOMENTS_PARSING_SYSTEM_PROMPT, TASK_PARSING_SYSTEM_PROMPT } from "@/constants/llm";
 import env from "./env";
 
+// Les tirets insécables du modèle manquent dans les polices de l'app.
+const labelSchema = z.string().trim().min(1).transform((label) => label.replace(/[\u2010\u2011]/g, "-"));
+
 const parsedTaskSchema = z.object({
-  // Les tirets insécables du modèle manquent dans les polices de l'app.
-  title: z.string().trim().min(1).transform((title) => title.replace(/[\u2010\u2011]/g, "-")),
+  title: labelSchema,
   iconType: z.enum(["call", "message", "document", "payment", "event", "checklist", "goal"]),
   category: z.enum(["work", "personal", "health"]),
   priority: z.enum(["low", "medium", "high", "critical"]),
@@ -13,6 +15,26 @@ const parsedTaskSchema = z.object({
 });
 
 export type ParsedTask = z.infer<typeof parsedTaskSchema>;
+
+const parsedMomentsSchema = z.object({
+  moments: z.array(z.object({
+    title: labelSchema,
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "heure illisible"),
+    days: z.array(z.number().int().min(0).max(6)).transform((days) => [...new Set(days)].sort()),
+    items: z.array(z.object({
+      label: labelSchema,
+      day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+    })).transform((items) => items.slice(0, 5)),
+  })).transform((moments) => moments.filter((m) => m.items.length > 0).slice(0, 3)),
+});
+
+type RawMoments = z.infer<typeof parsedMomentsSchema>;
+
+/** Un outil et la forme attendue de sa réponse. */
+interface Extraction<T> {
+  tool: { type: "function"; function: { name: string; description: string; parameters: object } };
+  schema: z.ZodType<T>;
+}
 
 // tool_choice forcé sur cet outil garantit un JSON conforme au schéma.
 const PARSE_TASK_TOOL = {
@@ -34,6 +56,46 @@ const PARSE_TASK_TOOL = {
   },
 };
 
+const PARSE_MOMENTS_TOOL = {
+  type: "function" as const,
+  function: {
+    name: "create_moments",
+    description: "Enregistre les moments de la journée où l'utilisateur risque d'oublier quelque chose",
+    parameters: {
+      type: "object" as const,
+      properties: {
+        moments: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              title: { type: "string" },
+              time: { type: "string", description: "HH:mm sur 24 heures" },
+              days: { type: "array", items: { type: "integer" }, description: "0 = dimanche, 1 = lundi, 6 = samedi" },
+              items: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    label: { type: "string" },
+                    day: { type: ["string", "null"], description: "YYYY-MM-DD si un seul jour, sinon null" },
+                  },
+                  required: ["label", "day"],
+                },
+              },
+            },
+            required: ["title", "time", "days", "items"],
+          },
+        },
+      },
+      required: ["moments"],
+    },
+  },
+};
+
+const TASK_EXTRACTION: Extraction<ParsedTask> = { tool: PARSE_TASK_TOOL, schema: parsedTaskSchema };
+const MOMENTS_EXTRACTION: Extraction<RawMoments> = { tool: PARSE_MOMENTS_TOOL, schema: parsedMomentsSchema };
+
 // ─── Groq LLM — parsing texte → tâche structurée ─────────────────────────────
 // gpt-oss-120b : remplaçant conseillé par Groq pour llama-3.3-70b-versatile, retiré
 // le 16/08/2026. Prochains retraits : https://console.groq.com/docs/deprecations
@@ -53,12 +115,12 @@ class GroqError extends Error {
 
 type Message = { role: "system" | "user"; content: string };
 
-async function callGroqForTask(messages: Message[]): Promise<ParsedTask> {
+async function callGroq<T>(messages: Message[], extraction: Extraction<T>): Promise<T> {
   const waits: number[] = [];
   let lastError: unknown;
   for (const model of GROQ_LLM_MODELS) {
     try {
-      return await callGroqModel(model, messages);
+      return await callGroqModel(model, messages, extraction);
     } catch (error) {
       lastError = error;
       if (error instanceof GroqError && error.retryAfterMs !== undefined) waits.push(error.retryAfterMs);
@@ -70,10 +132,10 @@ async function callGroqForTask(messages: Message[]): Promise<ParsedTask> {
   const wait = Math.min(...waits);
   if (waits.length < GROQ_LLM_MODELS.length || wait > MAX_WAIT_MS) throw lastError;
   await new Promise((resolve) => setTimeout(resolve, wait + 300));
-  return callGroqModel(GROQ_LLM_MODELS[waits.indexOf(wait)]!, messages);
+  return callGroqModel(GROQ_LLM_MODELS[waits.indexOf(wait)]!, messages, extraction);
 }
 
-async function callGroqModel(model: string, messages: Message[]): Promise<ParsedTask> {
+async function callGroqModel<T>(model: string, messages: Message[], { tool, schema }: Extraction<T>): Promise<T> {
   const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -87,8 +149,8 @@ async function callGroqModel(model: string, messages: Message[]): Promise<Parsed
       max_tokens: 1024,
       reasoning_effort: "low",
       messages,
-      tools: [PARSE_TASK_TOOL],
-      tool_choice: { type: "function", function: { name: "create_task" } },
+      tools: [tool],
+      tool_choice: { type: "function", function: { name: tool.function.name } },
     }),
   });
 
@@ -104,10 +166,10 @@ async function callGroqModel(model: string, messages: Message[]): Promise<Parsed
   const data = await response.json() as {
     choices: { message: { tool_calls?: { function: { name: string; arguments: string } }[] } }[];
   };
-  const toolCall = data.choices[0]?.message.tool_calls?.find((c) => c.function.name === "create_task");
+  const toolCall = data.choices[0]?.message.tool_calls?.find((c) => c.function.name === tool.function.name);
   if (!toolCall) throw new Error("Groq LLM n'a renvoyé aucun appel d'outil exploitable");
 
-  return parsedTaskSchema.parse(JSON.parse(toolCall.function.arguments));
+  return schema.parse(JSON.parse(toolCall.function.arguments));
 }
 
 // Les modèles se trompent en calculant les jours de la semaine : on leur donne
@@ -146,11 +208,31 @@ export function keepInFuture(scheduledAt: string, now: string, text: string): st
 }
 
 // Stateless : rien n'est persisté avant/après l'appel.
+function userMessage(text: string, now: string): Message {
+  return { role: "user", content: `Heure actuelle : ${now}\nCalendrier : ${upcomingDays(now)}\nDemande de l'utilisateur : "${text}"` };
+}
+
+/** Routine racontée librement → moments à surveiller. */
+export async function parseMomentsFromText(text: string, now: string) {
+  const { moments } = await callGroq(
+    [{ role: "system", content: MOMENTS_PARSING_SYSTEM_PROMPT }, userMessage(text, now)],
+    MOMENTS_EXTRACTION,
+  );
+  // Une date déjà passée ne serait jamais rappelée : la chose revient alors à chaque fois.
+  const today = now.slice(0, 10);
+  return {
+    moments: moments.map((m) => ({
+      ...m,
+      items: m.items.map(({ label, day }) => ({ label, day: day && day >= today ? day : undefined })),
+    })),
+  };
+}
+
 export async function parseTaskFromText(text: string, now: string): Promise<ParsedTask> {
-  const task = await callGroqForTask([
-    { role: "system", content: TASK_PARSING_SYSTEM_PROMPT },
-    { role: "user", content: `Heure actuelle : ${now}\nCalendrier : ${upcomingDays(now)}\nDemande de l'utilisateur : "${text}"` },
-  ]);
+  const task = await callGroq(
+    [{ role: "system", content: TASK_PARSING_SYSTEM_PROMPT }, userMessage(text, now)],
+    TASK_EXTRACTION,
+  );
   return { ...task, scheduledAt: keepInFuture(task.scheduledAt, now, text) };
 }
 

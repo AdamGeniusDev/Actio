@@ -38,6 +38,36 @@ export const parseTask = createRoute({
   },
 });
 
+export const parseMoments = createRoute({
+  tags,
+  method: "post",
+  path: "/ai/parse-moments",
+  summary: "Extraire d'une routine racontée les moments où l'on risque d'oublier quelque chose",
+  request: {
+    body: jsonContentRequired(
+      z.object({ text: z.string().min(1).max(2000), now: z.string().min(1) }),
+      "Routine et heure actuelle du client",
+    ),
+  },
+  responses: {
+    [HttpStatusCodes.OK]: jsonContent(
+      z.object({
+        moments: z.array(z.object({
+          title: z.string(),
+          time: z.string(),
+          days: z.array(z.number()),
+          items: z.array(z.object({ label: z.string(), day: z.string().optional() })),
+        })),
+      }),
+      "Moments détectés, liste vide si rien n'est à retenir",
+    ),
+    [HttpStatusCodes.BAD_REQUEST]: jsonContent(errorSchema, "Erreur de validation"),
+    [HttpStatusCodes.UNAUTHORIZED]: jsonContent(errorSchema, "Non authentifié"),
+    [HttpStatusCodes.TOO_MANY_REQUESTS]: jsonContent(errorSchema, "Trop de requêtes"),
+    [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(errorSchema, "Erreur interne ou IA indisponible"),
+  },
+});
+
 // Audio envoyé directement à un modèle multimodal, pas de STT séparé.
 export const parseTaskAudio = createRoute({
   tags,
@@ -91,6 +121,7 @@ export const transcribeAudio = createRoute({
   },
 });
 
+export type ParseMoments   = typeof parseMoments;
 export type ParseTask      = typeof parseTask;
 export type ParseTaskAudio = typeof parseTaskAudio;
 export type TranscribeAudio = typeof transcribeAudio;
