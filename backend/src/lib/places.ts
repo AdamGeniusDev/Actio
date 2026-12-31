@@ -19,9 +19,9 @@ let photonPausedUntil = 0;
 
 /** Google s'il est utilisable, puis Geoapify, puis Photon (gratuit, mais sans garantie). */
 export async function searchPlaces(input: string, near?: Near, lang: PlaceLanguage = "fr"): Promise<PlacePrediction[]> {
-  // Position arrondie à ~10 km : assez pour favoriser les lieux proches,
+  // Position arrondie à ~1 km : assez pour classer les lieux du quartier,
   // sans transmettre la position exacte de l'utilisateur.
-  const area = near && { lat: Number(near.lat.toFixed(1)), lng: Number(near.lng.toFixed(1)) };
+  const area = near && { lat: Number(near.lat.toFixed(2)), lng: Number(near.lng.toFixed(2)) };
   const query = input.trim().replace(/\s+/g, " ").slice(0, 120);
   const key = `${query.toLowerCase()}|${area?.lat}|${area?.lng}|${lang}`;
 
@@ -34,6 +34,12 @@ export async function searchPlaces(input: string, near?: Near, lang: PlaceLangua
   } else if (predictions.length === 0) {
     // Photon comprend mieux les mots incomplets (« gare du n »).
     predictions = await searchPhoton(query, lang, area).catch(() => []);
+  } else if (area && !predictions.some((p) => isAround(p, area))) {
+    // Rien près d'ici : un sigle local (« MEF ») passe après des villages lointains
+    // au nom voisin. Photon, limité aux environs, le retrouve.
+    const local = (await searchPhoton(query, lang, area, true).catch(() => [])).filter((p) => isAround(p, area));
+    const labels = new Set(local.map((p) => p.label));
+    predictions = [...local, ...predictions.filter((p) => !labels.has(p.label))].slice(0, 8);
   }
 
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
@@ -75,6 +81,15 @@ async function searchGoogle(input: string, lang: PlaceLanguage, near?: Near): Pr
 /** Coordonnées déjà connues : l'identifiant les porte, sans second appel. */
 function toPrediction(lat: number, lng: number, label: string): PlacePrediction {
   return { placeId: `osm:${lat},${lng}:${label}`, label };
+}
+
+/** Vrai si le lieu est à moins de 50 km. Un identifiant Google ne porte pas de position. */
+function isAround(prediction: PlacePrediction, near: Near): boolean {
+  const m = /^osm:(-?[\d.]+),(-?[\d.]+):/.exec(prediction.placeId);
+  if (!m) return true;
+  const dLat = (Number(m[1]) - near.lat) * 111_000;
+  const dLng = (Number(m[2]) - near.lng) * 111_000 * Math.cos((near.lat * Math.PI) / 180);
+  return Math.hypot(dLat, dLng) <= NEARBY_METERS;
 }
 
 interface GeoapifyPlace {
@@ -144,6 +159,8 @@ function rankPlaces(input: string, general: GeoapifyPlace[], venues: GeoapifyPla
     const name = simplify(p.address_line1 ?? "");
     return importance(p) + (name === wanted ? 2 : name.startsWith(wanted) ? 0.2 : 0);
   };
+  // Entre deux lieux proches, le plus près gagne, sauf si son nom correspond moins bien.
+  const nearScore = (p: GeoapifyPlace) => score(p) - Math.min(distance(p) / 10_000, 1);
   // À 1000 km et plus, l'éloignement pèse autant que la notoriété maximale.
   const farScore = (p: GeoapifyPlace) => score(p) - Math.min(distance(p) / 1_000_000, 1);
 
@@ -152,7 +169,7 @@ function rankPlaces(input: string, general: GeoapifyPlace[], venues: GeoapifyPla
   const addresses = others.filter(isNearby).slice(0, hasPosition ? 2 : undefined);
   return [
     ...general.filter(isFamous),
-    ...[...addresses, ...venues.filter(isNearby)].sort((a, b) => score(b) - score(a)),
+    ...[...addresses, ...venues.filter(isNearby)].sort((a, b) => nearScore(b) - nearScore(a)),
     ...[...others, ...venues].filter((p) => !isNearby(p)).sort((a, b) => farScore(b) - farScore(a)),
   ];
 }
@@ -162,7 +179,7 @@ interface PhotonFeature {
   properties: Partial<Record<"name" | "housenumber" | "street" | "district" | "city" | "country", string>>;
 }
 
-async function searchPhoton(input: string, lang: PlaceLanguage, near?: Near): Promise<PlacePrediction[]> {
+async function searchPhoton(input: string, lang: PlaceLanguage, near?: Near, onlyLocal = false): Promise<PlacePrediction[]> {
   if (Date.now() < photonPausedUntil) throw new Error("Photon est en pause après un échec");
 
   const url = new URL("https://photon.komoot.io/api/");
@@ -172,8 +189,8 @@ async function searchPhoton(input: string, lang: PlaceLanguage, near?: Near): Pr
   if (near) {
     url.searchParams.set("lat", String(near.lat));
     url.searchParams.set("lon", String(near.lng));
-    url.searchParams.set("zoom", "11");
-    url.searchParams.set("location_bias_scale", "0.3");
+    url.searchParams.set("zoom", onlyLocal ? "14" : "11");
+    url.searchParams.set("location_bias_scale", onlyLocal ? "0.1" : "0.3");
   }
 
   const call = () =>
