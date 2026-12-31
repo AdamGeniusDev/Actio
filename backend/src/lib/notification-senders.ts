@@ -1,6 +1,7 @@
 // garantContact change de sens selon le canal : téléphone (sms/whatsapp),
 // email, ou Expo push token (push).
 
+import env from "@/lib/env";
 import { emailBody } from "@/lib/html";
 import sendEmail from "@/lib/send-email";
 import { sendSmsViaTermii } from "@/lib/termii";
@@ -32,8 +33,12 @@ async function sendSms(phone: string, message: string): Promise<void> {
   await sendSmsViaTermii(phone, message);
 }
 
-async function sendEmailAlert(email: string, message: string): Promise<void> {
-  const { text, html } = emailBody("fr", { title: "Alerte de votre proche", lines: [message] });
+async function sendEmailAlert(email: string, message: string, token?: string): Promise<void> {
+  const { text, html } = emailBody("fr", {
+    title: "Alerte de votre proche",
+    lines: [message],
+    footer: token && `Pour ne plus recevoir ces alertes : ${env.PUBLIC_BASE_URL}/api/garants/consent?token=${token}`,
+  });
   await sendEmail(email, "Actio : une tâche n’est pas terminée", text, html);
 }
 
@@ -41,14 +46,14 @@ export async function sendNotificationViaChannel(
   channel: "sms" | "whatsapp" | "email" | "push",
   contact: string,
   message: string,
-  names?: { garantName: string; userName: string },
+  names?: { garantName: string; userName: string; token?: string },
   alertId?: string,
 ): Promise<void> {
   switch (channel) {
     case "push":
       return sendPush(contact, message);
     case "email":
-      return sendEmailAlert(contact, message);
+      return sendEmailAlert(contact, message, names?.token);
     case "sms":
       return sendSms(contact, message);
     case "whatsapp":

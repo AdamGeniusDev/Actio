@@ -17,13 +17,15 @@ export const inviteGarant = createRoute({
       z.object({
         garantEmail: z.email(),
         garantName:  z.string().trim().min(1).max(100),
+        /** L'app sait partager le lien elle-même si l'e-mail ne part pas. */
+        linkFallback: z.boolean().default(false),
       }),
       "Email et nom du garant à inviter",
     ),
   },
   responses: {
     [HttpStatusCodes.OK]: jsonContent(
-      z.object({ status: z.literal("invited") }),
+      z.object({ status: z.literal("invited"), url: z.url().optional() }),
       "Invitation envoyée",
     ),
     [HttpStatusCodes.BAD_REQUEST]: jsonContent(errorSchema, "Validation"),

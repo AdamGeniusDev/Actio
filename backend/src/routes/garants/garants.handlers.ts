@@ -54,16 +54,19 @@ export const createInviteLinkHandler: AppRouteHandler<CreateInviteLink> = async 
 };
 
 export const inviteGarantHandler: AppRouteHandler<InviteGarant> = async (c) => {
-  const { garantEmail, garantName } = c.req.valid("json");
+  const { garantEmail, garantName, linkFallback } = c.req.valid("json");
   const user = c.var.user;
   const email = garantEmail.toLowerCase();
 
+  let url: string | undefined;
   try {
-    const url = await saveInvite(user, email, garantName);
+    url = await saveInvite(user, email, garantName);
     const { subject, text, html } = inviteEmail(requestLanguage(c.req.raw.headers), user.name, garantName, url);
     await sendEmail(email, subject, text, html);
   } catch (error) {
     c.var.logger.error(`Échec de l'invitation du garant: ${error}`);
+    // Le lien n'est rendu que si l'e-mail n'est pas parti : reçu par le garant, il prouve son accord.
+    if (linkFallback && url) return c.json({ status: "invited" as const, url }, HttpStatusCodes.OK);
     return errorJsonMessage(c, {
       status: HttpStatusCodes.INTERNAL_SERVER_ERROR,
       message: "Impossible d'envoyer l'e-mail d'invitation pour le moment.",

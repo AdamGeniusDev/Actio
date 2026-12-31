@@ -67,7 +67,7 @@ async function deliver(alert: Alert): Promise<void> {
   try {
     if (Date.now() - alert.scheduledAt.getTime() > MAX_LATE_MS) throw new Error("trop tard pour l'envoyer");
     const invite = await findInvite(alert);
-    if (!hasConsent(alert, invite)) {
+    if (!hasConsent(invite)) {
       await setStatus(alert.id, "cancelled");
       console.log(`[alertes] ${alert.id} non envoyée: le garant n'a pas accepté l'invitation.`);
       return;
@@ -120,10 +120,9 @@ async function findInvite(alert: Alert): Promise<Invite | undefined> {
   });
 }
 
-/** Un garant invité n'est prévenu que s'il a accepté. Sur WhatsApp, Meta exige toujours cet accord. */
-function hasConsent(alert: Alert, invite: Invite | undefined): boolean {
-  if (alert.channel === "whatsapp") return invite?.status === "accepted";
-  return !invite || invite.status === "accepted";
+/** Personne n'est prévenu sans avoir accepté, quel que soit le canal. */
+function hasConsent(invite: Invite | undefined): boolean {
+  return invite?.status === "accepted";
 }
 
 async function sendWithRetry(alert: Alert, invite: Invite | undefined): Promise<void> {

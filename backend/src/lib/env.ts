@@ -39,6 +39,9 @@ const envSchema = z.object({
 
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
+  // Brevo : écrit à tout le monde sans domaine, avec un expéditeur vérifié. Prioritaire sur Resend.
+  BREVO_API_KEY: z.string().optional(),
+  BREVO_SENDER_EMAIL: z.email().optional(),
 
   // WhatsApp Cloud API (Meta) — optionnel, le canal échoue explicitement tant
   // que non configuré (cf. lib/whatsapp.ts).
