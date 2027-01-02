@@ -6,6 +6,7 @@ import schema from "@/drizzle/schema";
 import { sendByEmailInstead } from "@/lib/alert-dispatcher";
 import { createRouter } from "@/lib/create-app";
 import env from "@/lib/env";
+import { sharedInviteUrl } from "@/lib/garant-links";
 import { sendText } from "@/lib/whatsapp";
 
 // Webhook de Meta : les réponses des garants et les messages non livrés.
@@ -39,7 +40,7 @@ async function acceptInvite(from: string, text: string): Promise<void> {
     .where(and(eq(garantInvites.id, invite.id), eq(garantInvites.token, invite.token)));
   await sendText(
     `+${from}`,
-    `C’est noté ! Vous serez prévenu ici si ${invite.userName} ne confirme pas un rappel important. Pour arrêter : ${env.PUBLIC_BASE_URL}/api/garants/consent?token=${invite.token}`,
+    `C’est noté ! Vous serez prévenu ici si ${invite.userName} ne confirme pas un rappel important. Pour arrêter : ${sharedInviteUrl(invite.token)}`,
   ).catch((error) => console.error(`[whatsapp] Confirmation non envoyée: ${error}`));
 }
 

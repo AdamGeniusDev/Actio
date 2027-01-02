@@ -7,7 +7,7 @@ import accountRouter from "@/routes/account/account.index";
 import aiRouter from "@/routes/ai/ai.index";
 import notificationsRouter from "@/routes/notifications/notifications.index";
 import subscriptionsRouter from "@/routes/subscriptions/subscriptions.index";
-import garantsRouter from "@/routes/garants/garants.index";
+import garantsRouter, { inviteLinkRouter } from "@/routes/garants/garants.index";
 import placesRouter from "@/routes/places/places.index";
 import whatsappRouter from "@/routes/whatsapp/whatsapp.index";
 import siteRouter from "@/routes/site/site.index";
@@ -32,6 +32,7 @@ const apiRouter = createRouter()
   .route("/", accountRouter);
 
 app.route("/api", apiRouter);
+app.route("/", inviteLinkRouter);
 app.route("/", siteRouter);
 
 startDispatcher();

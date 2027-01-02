@@ -1,7 +1,7 @@
 // garantContact change de sens selon le canal : téléphone (sms/whatsapp),
 // email, ou Expo push token (push).
 
-import env from "@/lib/env";
+import { garantOnlyUrl } from "@/lib/garant-links";
 import { emailBody } from "@/lib/html";
 import sendEmail from "@/lib/send-email";
 import { sendSmsViaTermii } from "@/lib/termii";
@@ -37,7 +37,7 @@ async function sendEmailAlert(email: string, message: string, token?: string): P
   const { text, html } = emailBody("fr", {
     title: "Alerte de votre proche",
     lines: [message],
-    footer: token && `Pour ne plus recevoir ces alertes : ${env.PUBLIC_BASE_URL}/api/garants/consent?token=${token}`,
+    footer: token && `Pour ne plus recevoir ces alertes : ${garantOnlyUrl(token)}`,
   });
   await sendEmail(email, "Actio : une tâche n’est pas terminée", text, html);
 }

@@ -41,15 +41,24 @@ nav { display: flex; flex-wrap: wrap; gap: 5px 21px; margin-top: 55px; padding-t
 [hidden] { display: none; }
 `;
 
+interface Preview { title: string; description: string; image: string }
+
+/** Carte affichée par WhatsApp, Messages, etc. sous un lien partagé. */
+function previewTags({ title, description, image }: Preview): string {
+  return [["og:type", "website"], ["og:site_name", "Actio"], ["og:title", title], ["og:description", description], ["og:image", image]]
+    .map(([property, content]) => `<meta property="${property}" content="${escapeHtml(content!)}">`)
+    .join("\n") + '\n<meta name="robots" content="noindex">\n';
+}
+
 /** Page complète. `body` est du HTML : y échapper toute valeur venue d'un utilisateur. */
-export function page(lang: Lang, title: string, body: string): string {
+export function page(lang: Lang, title: string, body: string, preview?: Preview): string {
   return `<!doctype html>
 <html lang="${lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
-<style>${PAGE_STYLE}</style>
+${preview ? previewTags(preview) : ""}<style>${PAGE_STYLE}</style>
 </head>
 <body>
 <main>
@@ -60,8 +69,8 @@ ${body}
 }
 
 /** Petite page centrée : confirmation, erreur, formulaire court. */
-export function cardPage(lang: Lang, title: string, body: string): string {
-  return page(lang, `${title} · Actio`, `<div class="card narrow" style="margin: 0 auto"><h1>${escapeHtml(title)}</h1>\n${body}</div>`);
+export function cardPage(lang: Lang, title: string, body: string, preview?: Preview): string {
+  return page(lang, `${title} · Actio`, `<div class="card narrow" style="margin: 0 auto"><h1>${escapeHtml(title)}</h1>\n${body}</div>`, preview);
 }
 
 interface EmailContent {
